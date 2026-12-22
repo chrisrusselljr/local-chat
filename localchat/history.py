@@ -23,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import config
-from .model import Cancel, Model, ModelError
+from .model import Cancel, Model, ModelError, thinking_up_to
 from .store import Store
 
 OMITTED = "[Older output removed to save space. Run the tool again if you need it.]"
@@ -108,10 +108,7 @@ class History:
         # Templates put the effort at the start of the prompt, so asking for no
         # thinking in any other way would miss the cache.
         self.effort = effort
-        self.without_thinking = {
-            "reasoning_effort": effort,
-            "reasoning_budget_tokens": 0,
-        }
+        self.without_thinking = thinking_up_to(0, effort)
         self.trimmed = False  # Whether the last request had to make room.
 
     @property

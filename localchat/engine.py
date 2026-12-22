@@ -28,7 +28,7 @@ from typing import NamedTuple
 
 from . import dictation
 from .history import History
-from .model import Cancel, Cancelled, Model, ModelError
+from .model import Cancel, Cancelled, Model, ModelError, thinking_up_to
 from .store import UNTITLED, NotFound, Store, close_open_tools, plain_text
 from .tools import Action, Context, ToolError, available, plan
 
@@ -44,9 +44,7 @@ LIVE_OUTPUT_CHARS = 20_000
 SAMPLING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0}
 # Reasoning level, and a limit in tokens because small models can think in circles.
 EFFORT = {"off": ("none", 0), "brief": ("low", 1000), "deep": ("high", 6000)}
-OUT_OF_THOUGHTS = "\n\nThat is enough thinking. I will answer now.\n"
 THINKING_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0}
-
 
 DENIED = (
     "The user said no. Do not ask for this again or try another way around it. Say what "
@@ -446,9 +444,7 @@ class Reply:
                 self.engine.reading(self.chat_id)
                 self._say("Thinking" if thinking else "Reading")
                 request = self.history.request(messages, self.cancel, self._say)
-                request["reasoning_effort"] = self.history.effort
-                request["reasoning_budget_tokens"] = thinking
-                request["reasoning_budget_message"] = OUT_OF_THOUGHTS
+                request.update(thinking_up_to(thinking, self.history.effort))
                 if self.model.name.startswith("Qwen"):  # Others bring their own.
                     request.update(THINKING_SAMPLING if thinking else SAMPLING)
                 finish, calls = self._generate(request)
@@ -489,6 +485,8 @@ class Reply:
                 ):
                     if not (text := delta.get(key)):
                         continue
+                    if kind == "thinking" and not request["reasoning_budget_tokens"]:
+                        continue  # Only the words that ended it.
                     if part is None or part["type"] != kind:
                         text = text.lstrip()
                         if not text:
@@ -637,9 +635,9 @@ class Reply:
                             f"no full stop. Reply with the title only.\n\n{question[:2000]}",
                         }
                     ],
-                    "max_tokens": 24,
+                    "max_tokens": 48,
                     "temperature": 0.2,
-                    "reasoning_effort": "none",
+                    **thinking_up_to(0),
                 },
                 self.cancel,
             )

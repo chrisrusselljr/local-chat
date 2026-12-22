@@ -10,7 +10,7 @@ from .support import TestCase, call, say, think, tools_in, unfinished
 
 class ReplyTest(TestCase):
     def test_a_plain_reply_is_streamed_stored_and_named(self):
-        engine, chat = self.engine(think("Hmm.") + say("Hello there"))
+        engine, chat = self.engine(think("Hmm.") + say("Hello there"), thinking="brief")
         reply = self.ask(engine, chat)
         self.assertEqual([p["type"] for p in reply["parts"]], ["thinking", "text"])
         self.assertEqual(reply["meta"]["status"], "done")
@@ -240,6 +240,16 @@ class ReplyTest(TestCase):
             request = engine.model.requests[0]
             self.assertEqual(request["reasoning_effort"], level)
             self.assertEqual(request["reasoning_budget_tokens"], limit)
+
+    def test_a_model_that_always_thinks_is_cut_short_when_it_should_not(self):
+        engine, chat = self.engine(think("Enough.") + say("Ok"), thinking="off")
+        reply = self.ask(engine, chat)
+        self.assertEqual([part["type"] for part in reply["parts"]], ["text"])
+        engine.reword("", "um fix the the test")
+        self.assertEqual(len(engine.model.asides), 2)  # The title, and the rewording.
+        for request in engine.model.asides:
+            self.assertEqual(request["reasoning_budget_tokens"], 0)
+            self.assertIn("reasoning_budget_message", request)
 
 
 class ToolUseTest(TestCase):

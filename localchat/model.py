@@ -22,6 +22,17 @@ class ModelError(Exception):
     """A model problem, worded for the person using the app."""
 
 
+def thinking_up_to(tokens: int, level: str = "none") -> dict:
+    """Request settings that let the model think for so many tokens. Some models think
+    whatever the level says. Those need the limit too, and words to end on: cut off
+    without them, they write their control tokens into the answer."""
+    return {
+        "reasoning_effort": level,
+        "reasoning_budget_tokens": tokens,
+        "reasoning_budget_message": "\n\nThat is enough thinking. I will answer now.\n",
+    }
+
+
 class Cancelled(Exception):
     """The user pressed Stop."""
 

@@ -77,6 +77,7 @@ class FakeModel:
         self.steps = list(steps)
         self.requests: list[dict] = []
         self.summaries: list[str] = []
+        self.asides: list[dict] = []  # Titles, summaries, rewording, reading ahead.
         self.hold: threading.Event | None = None  # Pauses each reply when set.
         self.error = ""
         self.warmed_up = 0
@@ -84,7 +85,12 @@ class FakeModel:
 
     def status(self) -> dict:
         state = "error" if self.error else "ready"
-        return {"state": state, "detail": self.error, "name": self.name}
+        return {
+            "state": state,
+            "detail": self.error,
+            "name": self.name,
+            "vision": self.vision,
+        }
 
     def asleep(self) -> bool:
         return self.sleeping
@@ -99,6 +105,7 @@ class FakeModel:
 
     def complete(self, request: dict, cancel) -> str:
         prompt = request["messages"][-1]["content"]
+        self.asides.append(request)
         if "Write a title" in prompt:
             return '"A short title."'
         if "Dictated words:" in prompt:

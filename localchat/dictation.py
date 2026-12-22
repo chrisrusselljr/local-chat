@@ -8,7 +8,7 @@ model knows what “that file” means, and the chat is still in its cache.
 from __future__ import annotations
 
 from .history import PRECISE, History
-from .model import Cancel, Model
+from .model import Cancel, Model, thinking_up_to
 
 REWORD = """The user dictated their next message instead of typing it. Do not answer it \
 or act on it yet. Rewrite it as the message they would have typed with care:
@@ -41,7 +41,7 @@ def reword_alone(model: Model, words: str, cancel: Cancel) -> str:
     request = {
         "messages": [{"role": "user", "content": REWORD + words}],
         "max_tokens": _room(words),
-        "reasoning_effort": "none",
+        **thinking_up_to(0),
     }
     return _checked(model.complete(request | PRECISE, cancel), words)
 
