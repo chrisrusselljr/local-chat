@@ -8,9 +8,11 @@
 
 import { copyButton } from "./copy.js";
 import { el } from "./dom.js";
+import { fence, isProse } from "./fence.js";
 
 // Line breaks are kept, as models mean them: sign-offs, addresses, verse.
 const markdown = window.markdownit({ html: false, breaks: true, linkify: true, highlight });
+markdown.block.ruler.at("fence", fence, { alt: ["paragraph", "reference", "blockquote", "list"] });
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
 // Images in a reply would make the app fetch remote addresses. Show a link instead.
 markdown.renderer.rules.image = (tokens, index) => {
@@ -74,8 +76,7 @@ function lastBlockStart(source) {
 
 /** Hide or close half-typed bold, code, links and table rows so raw symbols never flash by. */
 function completeInline(source) {
-  const fences = source.match(/^ {0,3}(```|~~~)/gm);
-  if (fences && fences.length % 2) return source;
+  if (markdown.parse(source, {}).some(({ meta }) => meta?.open)) return source; // Inside code.
   const cut = source.lastIndexOf("\n\n") + 1;
   let last = source.slice(cut);
   last = last.replace(/(^|\n)\|[^\n]*[^|\n]$/, "$1"); // A table row arrives whole or not at all.
@@ -99,8 +100,10 @@ function decorate(root) {
   for (const pre of root.querySelectorAll("pre")) {
     const code = pre.firstElementChild;
     const language = /language-(\S+)/.exec(code.className)?.[1] ?? "";
-    const frame = el("div", { class: "code" },
-      el("header", {}, language, copyButton(() => navigator.clipboard.writeText(code.textContent))));
+    // No last line break: pasted into a terminal, it would run the command.
+    const copy = () => navigator.clipboard.writeText(code.textContent.replace(/\n$/, ""));
+    const frame = el("div", { class: isProse(language) ? "code wraps" : "code" },
+      el("header", {}, language, copyButton(copy)));
     pre.replaceWith(frame);
     frame.append(pre);
   }

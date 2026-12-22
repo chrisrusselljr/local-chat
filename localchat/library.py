@@ -79,7 +79,8 @@ def choose(model_id: str) -> Weights:
 def display_name(path: Path) -> str:
     """“Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf” → “Qwen4 35B Uncensored”."""
     words = re.split(r"[-_ ]+", _family(path))
-    return " ".join(word for word in words if word.lower() not in NOISE)
+    name = " ".join(word for word in words if word.lower() not in NOISE)
+    return name[:1].upper() + name[1:]
 
 
 def _family(path: Path) -> str:

@@ -180,6 +180,11 @@
   overflow-x: auto;
 }
 
+.prose .code.wraps pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .prose .code code {
   padding: 0;
   background: none;

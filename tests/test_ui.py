@@ -1,5 +1,6 @@
 """The interface, driven in the same web engine the Mac app uses."""
 
+import json
 import platform
 import re
 import shutil
@@ -109,6 +110,33 @@ class InterfaceTest(ServerTestCase):
             equal(/class=|style=|<button|I will look/.test(html), false);
             equal(html.includes("<strong>Sam</strong>"), true);
         """
+        )
+
+    def test_a_prompt_with_code_inside_is_one_block_to_copy(self):
+        prompts = [
+            "# Task\n\n```python\na = 1\n```\n\n1. Run\n   ```sh\n   ls\n   ```\n\nDone.",
+            "# Task\n\nAnswer like this:\n```\nok\n```\n\nDone.",
+        ]
+        self.model.steps = [
+            say(f"Here:\n\n```markdown\n{prompts[0]}\n```\nPaste it."),
+            say(f"```\n{prompts[1]}\n```\n\nOr:\n\n```sh\nls\n```\n\nBye."),
+        ]
+        self.check(
+            """
+            let copied;
+            Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => (copied = text) } });
+            const copies = () => all(".assistant:last-child .code button").map((button) => (button.click(), copied));
+            send("One");
+            await settled();
+            equal(copies(), [PROMPTS[0]]);
+            equal($(".assistant:last-child .prose").lastElementChild.textContent.trim(), "Paste it.");
+            send("Two");
+            await until(() => all(".assistant").length === 2);
+            await settled();
+            equal(copies(), [PROMPTS[1], "ls"]);
+        """.replace(
+                "PROMPTS", json.dumps(prompts)
+            )
         )
 
     def test_selecting_and_copying_leaves_the_apps_colours_behind(self):

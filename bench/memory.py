@@ -1,10 +1,11 @@
 """How much does a very long chat remember? Prints a score per kind of fact.
 
-    python3 -B -m bench.memory [--rounds 3] [--out result.json]
+    python3 -B -m bench.memory [--rounds 3] [--context 65536] [--out result.json]
 
 Plays a scripted conversation of about 35,000 tokens per round into a temporary
 chat, condensing it exactly as the app does, then asks about facts mentioned
-along the way. Needs Local Chat to be open, and uses its model. Your chats are
+along the way. A smaller --context shortens the pasted text to match, so the chat
+is condensed just as often in a fraction of the time. Needs Local Chat to be open, and uses its model. Your chats are
 not touched.
 """
 
@@ -268,7 +269,7 @@ SMALL_TALK = [
 PASTE_CHARS = 21_000
 
 
-def script(rounds: int) -> list[tuple[str, str]]:
+def script(rounds: int, paste: int) -> list[tuple[str, str]]:
     """The conversation as (user, assistant) turns, with the facts spread through it."""
     library = Path(sysconfig.get_paths()["stdlib"])
     files = sorted(library.glob("*.py"), key=lambda path: path.stat().st_size)
@@ -277,10 +278,10 @@ def script(rounds: int) -> list[tuple[str, str]]:
     timeline = [(when, said, answer) for _, when, said, answer, *_ in FACTS]
     for n in range(pastes):
         when = (n + 0.5) / pastes
-        text = source[n * PASTE_CHARS : (n + 1) * PASTE_CHARS]
+        text = source[n * paste : (n + 1) * paste]
         for _, at, line, *_ in BURIED:
             if abs(at - when) <= 0.5 / pastes:
-                text = text[:9000] + "\n" + line + "\n" + text[9000:]
+                text = text[: paste // 2] + "\n" + line + "\n" + text[paste // 2 :]
         timeline.append(
             (
                 when,
@@ -312,7 +313,7 @@ def play(rounds: int, model: Model) -> tuple[dict, History, Store, str]:
     chat = store.create_chat({})["id"]
     history = History(store, model, chat, [], "low")
     condensed, started = [], time.monotonic()
-    for said, answer in script(rounds):
+    for said, answer in script(rounds, PASTE_CHARS * model.context // 65536):
         store.add_message(chat, "user", [{"type": "text", "text": said}])
         store.add_message(
             chat, "assistant", [{"type": "text", "text": answer}], {"status": "done"}
@@ -355,9 +356,11 @@ def ask(
 def main() -> None:
     options = argparse.ArgumentParser()
     options.add_argument("--rounds", type=int, default=3)
+    options.add_argument("--context", type=int)
     options.add_argument("--out")
     options = options.parse_args()
     model = attach()
+    model.context = options.context or model.context
     print(f"{model.name}, {options.rounds} rounds")
     result, history, store, chat = play(options.rounds, model)
     questions = [(k, q, must, no) for k, _, _, _, q, must, no in FACTS if q]
