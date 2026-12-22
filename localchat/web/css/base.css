@@ -251,10 +251,12 @@ svg {
   outline: 0;
 }
 
+/* Above the message box, never over its buttons. */
 #toast {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(100% + 8px);
+  white-space: nowrap;
   z-index: 5;
   display: flex;
   align-items: center;
@@ -266,6 +268,10 @@ svg {
   font-size: 13.5px;
   box-shadow: var(--shadow);
   transform: translateX(-50%);
+}
+
+#to-bottom:not([hidden]) ~ #toast {
+  bottom: calc(100% + 54px);
 }
 
 #toast button {

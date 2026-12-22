@@ -320,6 +320,8 @@ class InterfaceTest(ServerTestCase):
             await settled();
             $(".chat-row [title^=Delete]").click();
             await until(() => !$(".chat-row"));
+            const above = $("#toast").getBoundingClientRect().bottom <= $("#composer").getBoundingClientRect().top;
+            equal(above, true); // Or it hides the buttons.
             await press("Undo");
             await until(() => $(".prose")?.textContent.trim() === "Keep me");
             $(".chat-row [title^=Delete]").click();
