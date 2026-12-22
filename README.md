@@ -14,7 +14,7 @@ subscription: you download a model once, and it is yours to use.
 
 | Working on a project | Writing something to paste |
 |---|---|
-| ![A finished coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![An email with a table, in light mode](docs/images/chat.png) |
+| ![A finished coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![A short email in a block with its own Copy button, in light mode](docs/images/chat.png) |
 
 ## What it is for
 
