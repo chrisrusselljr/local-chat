@@ -60,6 +60,7 @@ class App:
 
     def restart_model(self, request) -> dict:
         self.model.restart()
+        self.engine.reading()
         return self.model.status()
 
     def models(self, request) -> dict:
@@ -75,6 +76,7 @@ class App:
         if "running" in self.engine.active().values():
             raise Busy("A reply is still running. Stop it, or wait, then switch.")
         self.model.switch(str(request.body.get("id", "")))
+        self.engine.reading()
         return self.model.status()
 
     def show_models_folder(self, request) -> dict:

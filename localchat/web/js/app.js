@@ -103,8 +103,12 @@ async function open(id, found) {
   sidebar.update({ selected: id });
   if (narrow.matches) showSidebar(false);
   composer.prompt.focus();
+  readAheadSoon();
+}
+
+function readAheadSoon() {
   clearTimeout(readAhead);
-  readAhead = setTimeout(() => id && !live && api.readAhead(id).catch(() => {}), READ_AHEAD_AFTER);
+  readAhead = setTimeout(() => chat && !live && api.readAhead(chat.id).catch(() => {}), READ_AHEAD_AFTER);
 }
 
 /** Draws the end of the chat, and as far back as `reach` or your last place in it. */
@@ -534,7 +538,10 @@ async function refreshState() {
   sidebar.update({ active: state.active });
   if (ended || unknown) sidebar.refresh();
   if (JSON.stringify(state.model) !== JSON.stringify(model)) {
-    if (state.model.state === "ready" && model.state !== "ready") hideNotice(); // Its problem is solved.
+    if (state.model.state === "ready" && model.state !== "ready") {
+      hideNotice(); // Its problem is solved.
+      readAheadSoon();
+    }
     model = state.model;
     drawModel();
   }

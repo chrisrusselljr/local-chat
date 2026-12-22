@@ -162,7 +162,8 @@ class Engine:
                 target=self._in_the_background, args=(chat_id, work), daemon=True
             ).start()
 
-    def reading(self, chat_id: str) -> None:
+    def reading(self, chat_id: str = "") -> None:
+        """The model has this chat in mind, or none after it was restarted."""
         self._loaded = chat_id
 
     def _in_the_background(self, chat_id: str, work) -> None:
