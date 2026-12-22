@@ -1,0 +1,10 @@
+name: An idea
+description: Something that would make Local Chat more useful
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do that you cannot do now?
+    validations:
+      required: true

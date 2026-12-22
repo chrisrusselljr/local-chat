@@ -1,0 +1,19 @@
+name: Speed on my Mac
+description: Share measurements, so others know what to expect
+labels: [performance]
+body:
+  - type: input
+    id: mac
+    attributes:
+      label: Your Mac
+      placeholder: MacBook Pro M4 Pro, 24 GB
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What the measurement printed
+      description: "[How to measure](https://github.com/chrisrusselljr/local-chat/blob/main/docs/performance.md#measure-your-mac)"
+      render: json
+    validations:
+      required: true

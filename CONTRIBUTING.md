@@ -2,7 +2,7 @@
 
 Fixes, ideas and results from other Macs are welcome.
 
-- **Something is wrong?** [Open an issue](https://github.com/chrisrusselljr/local-chat/issues/new)
+- **Something is wrong?** [Open an issue](https://github.com/chrisrusselljr/local-chat/issues/new/choose)
   with your Mac, its memory, the model, and what you saw. Leave private text out.
 - **A security problem?** [Report it privately](https://github.com/chrisrusselljr/local-chat/security/advisories/new),
   not in an issue.

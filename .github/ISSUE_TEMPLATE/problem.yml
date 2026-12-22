@@ -1,0 +1,26 @@
+name: Something is wrong
+description: It does not install, start, download or answer as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "[Troubleshooting](https://github.com/chrisrusselljr/local-chat#troubleshooting) may have the answer already. Please leave private text out: issues are public."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Your Mac
+      description: From the Apple menu, About This Mac
+      placeholder: MacBook Air M2, 16 GB, macOS 15.2
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: The model, if you have one
+      placeholder: Inkling 2 Mini Uncensored, compact

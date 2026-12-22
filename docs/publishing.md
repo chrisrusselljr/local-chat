@@ -10,8 +10,10 @@ the draft and publish it. The README's download link and `install.sh` then serve
 
 ## Rules for `main`
 
-Pull requests from others need both checks to pass, and `main` cannot be deleted or
-rewritten. The owner can still push straight to it. These rules need a public repository.
+Every change goes through a pull request, the owner's too, and `main` cannot be deleted or
+rewritten. Both checks have to pass, and a pull request from someone else needs an
+approval. GitHub does not let you approve your own, so the owner can merge without one.
+These rules need a public repository.
 Set them once:
 
 ```bash

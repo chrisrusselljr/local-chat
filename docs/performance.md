@@ -75,5 +75,5 @@ PATH="$parts/llama:$PATH" "$parts/python/bin/python3" -B -m bench.models ~/Libra
 ```
 
 Quit Local Chat first. It takes a few minutes per model. Please
-[share the result](https://github.com/chrisrusselljr/local-chat/issues/new) with your chip
+[share the result](https://github.com/chrisrusselljr/local-chat/issues/new/choose) with your chip
 and memory, and it goes in the table.
