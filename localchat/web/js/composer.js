@@ -17,7 +17,7 @@ const drafts = {
 };
 
 export class Composer {
-  constructor({ onSend, onHurry, onFinishDictation, onStop, onOptions, onError, onEditLast }) {
+  constructor({ onSend, onHurry, onAllow, onFinishDictation, onStop, onOptions, onError, onEditLast }) {
     Object.assign(this, { onSend, onStop, onOptions, onError });
     this.images = [];
     this.options = {};
@@ -37,6 +37,7 @@ export class Composer {
         const first = event.metaKey || event.ctrlKey;
         if (!this.empty) this.submit(first);
         else if (first) onHurry();
+        else if (!event.repeat) onAllow();
       } else if (event.key === "ArrowUp" && this.empty) {
         event.preventDefault();
         onEditLast();
@@ -148,8 +149,11 @@ export class Composer {
 
   changed() {
     drafts.set(this.id, this.prompt.value);
+    const box = $("composer"); // Keeps its size while measuring, so the chat above stays put.
+    box.style.minHeight = `${box.offsetHeight}px`;
     this.prompt.style.height = "auto";
     this.prompt.style.height = `${this.prompt.scrollHeight}px`;
+    box.style.minHeight = "";
     this.drawSend();
   }
 

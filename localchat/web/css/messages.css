@@ -27,6 +27,16 @@
   opacity: 1;
 }
 
+/* Room for the buttons from the start, so that nothing moves when a reply ends. */
+.assistant .footer {
+  min-height: 32px;
+}
+
+/* These act on the end of the chat. */
+.assistant:not(:last-child) :is(.retry, .outcome .button) {
+  display: none;
+}
+
 .actions .stats {
   margin-left: 6px;
   font-size: 12px;
@@ -136,6 +146,8 @@
 }
 
 .prose code {
+  -webkit-box-decoration-break: clone; /* Whole edges on both lines when it wraps. */
+  box-decoration-break: clone;
   padding: 1px 5px;
   border-radius: 5px;
   background: var(--hover);
@@ -394,7 +406,7 @@
 .plan {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   margin: 0 -14px 14px;
   padding: 9px 14px;
   border: 1px solid var(--line);
@@ -509,6 +521,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  padding-top: 6px;
   font-size: 13.5px;
   color: var(--muted);
 }

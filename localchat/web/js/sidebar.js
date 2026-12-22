@@ -24,9 +24,11 @@ export class Sidebar {
       clearTimeout(timer);
       timer = setTimeout(() => this.refresh(), 120);
     });
-    $("search").addEventListener("keydown", (event) => {
+    $("search").addEventListener("keydown", async (event) => {
       if (event.key === "Escape") this.clearSearch();
-      if (event.key === "Enter" && this.chats[0]) this.open(this.chats[0]);
+      if (event.key !== "Enter") return;
+      await this.refresh(); // The list can still be the one for fewer letters.
+      if (this.chats[0]) this.open(this.chats[0]);
     });
     $("chats").addEventListener("keydown", (event) => this.onKey(event));
     $("shelf").addEventListener("click", () => this.showShelf(!this.onShelf));
@@ -99,6 +101,7 @@ export class Sidebar {
     }
     this.lastPicked = id;
     this.draw();
+    this.rows.get(id).firstElementChild.focus(); // So that Backspace and Escape work.
   }
 
   unpick() {

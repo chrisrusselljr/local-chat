@@ -13,10 +13,8 @@ def names() -> list[str]:
     files = sorted(path.stem for path in (ROOT / "tests").glob("test_*.py"))
     groups = [f"tests.{name}" for name in files if name != "test_ui"]
     sys.path.insert(0, str(ROOT))
-    from tests.test_ui import InterfaceTest
-
-    singles = unittest.defaultTestLoader.getTestCaseNames(InterfaceTest)
-    return groups + [f"tests.test_ui.InterfaceTest.{name}" for name in singles]
+    module = unittest.defaultTestLoader.loadTestsFromName("tests.test_ui")
+    return groups + [test.id() for tests in module for test in tests]
 
 
 def run(name: str) -> tuple[str, subprocess.CompletedProcess]:

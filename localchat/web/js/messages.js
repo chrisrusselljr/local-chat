@@ -3,10 +3,12 @@
 import { copyButton, copyFormatted } from "./copy.js";
 import { el, icon } from "./dom.js";
 import { Prose } from "./markdown.js";
+import { patch, setText } from "./patch.js";
 
 /** These only move the checklist, which is drawn by itself. */
 const SILENT_TOOLS = ["make_plan", "finish_step"];
 const LONG_MESSAGE = 1200;
+const LIVE_OUTPUT = 20000; // Characters, as on the server.
 const TOOL_ICONS = {
   run_command: "terminal",
   web_search: "globe",
@@ -71,7 +73,7 @@ export class AssistantMessage {
     this.handlers = handlers;
     this.views = [];
     this.body = el("div");
-    this.footer = el("div");
+    this.footer = el("div", { class: "footer" });
     this.plan = el("div", { class: "plan", hidden: true });
     this.node = el("article", { class: "message assistant", "aria-label": "Reply", "data-id": message.id },
       this.plan, this.body, this.footer);
@@ -93,7 +95,8 @@ export class AssistantMessage {
     } else if (event.type === "delta") {
       parts[event.index].text += event.text;
     } else if (event.type === "output") {
-      parts[event.index].result += event.text;
+      const part = parts[event.index];
+      part.result = (part.result + event.text).slice(-LIVE_OUTPUT);
     }
     this.schedule(event.index);
   }
@@ -132,7 +135,7 @@ export class AssistantMessage {
     const done = steps.filter((step) => step.done).length;
     const open = this.plan.firstElementChild?.open ?? true;
     this.plan.hidden = false;
-    this.plan.replaceChildren(el("details", { open },
+    patch(this.plan, el("div", {}, el("details", { open },
       el("summary", {},
         el("strong", { class: "when-open" }, "Plan"),
         el("strong", { class: "when-closed" }, steps[current]?.text ?? "Plan"),
@@ -141,7 +144,7 @@ export class AssistantMessage {
         const state = step.done ? "done" : index === current ? "current" : "todo";
         return el("li", { class: state, "aria-current": state === "current" && "step" },
           state === "done" ? icon("check") : el("i"), step.text);
-      }))));
+      })))));
   }
 
   get live() {
@@ -149,9 +152,10 @@ export class AssistantMessage {
   }
 
   showStatus({ text, progress }) {
-    this.footer.replaceChildren(
+    // Patched, as a new element would start its pulse again.
+    patch(this.footer, el("div", {},
       el("div", { class: "status" }, el("span", { class: "name" }, text),
-        typeof progress === "number" ? el("progress", { max: 1, value: progress }) : null));
+        typeof progress === "number" ? el("progress", { max: 1, value: progress }) : null)));
   }
 
   finish(message = this.message) {
@@ -221,7 +225,7 @@ class ThinkingView {
     this.node.classList.toggle("live", thinking);
     this.name.textContent = thinking ? "Thinking" : `Thought for ${duration(part.seconds ?? 0)}`;
     this.peek.textContent = thinking ? latestThought(part.text) : "";
-    this.body.textContent = part.text;
+    setText(this.body, part.text);
   }
 }
 
@@ -245,7 +249,7 @@ class ToolView {
     }
     if (this.output && this.output.textContent !== result) {
       const atEnd = this.output.scrollHeight - this.output.scrollTop - this.output.clientHeight < 30;
-      this.output.textContent = result;
+      setText(this.output, result);
       if (atEnd && status === "running") this.output.scrollTop = this.output.scrollHeight;
     }
     if (this.name) this.name.textContent = part.title;
@@ -257,8 +261,8 @@ class ToolView {
     this.name = el("span", { class: "name" });
     this.output = el("pre", { class: "output" });
     const time = seconds >= 1 ? duration(seconds) : "";
-    const liveCommand = status === "running" && name === "run_command";
-    return el("details", { class: `step ${status === "running" ? "live" : status}`, open: liveCommand },
+    const open = this.node.firstElementChild?.open; // It stays folded, or as you left it.
+    return el("details", { class: `step ${status === "running" ? "live" : status}`, open },
       el("summary", {}, icon(TOOL_ICONS[name] ?? "file"), this.name,
         el("small", {}, [note, time].filter(Boolean).join(" · "))),
       el("div", { class: "body" }, detail ? preview(part) : null, this.output));

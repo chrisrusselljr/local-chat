@@ -46,8 +46,9 @@ const sidebar = new Sidebar({
 const composer = new Composer({
   onSend: guard(send),
   onHurry: guard(async () => chat?.queue.length && live && hurry(chat.queue[0])),
+  onAllow: () => live?.node.querySelector(".allow")?.click(),
   onFinishDictation: () => dictation.finish(),
-  onStop: () => api.stop(chat.id),
+  onStop: guard(() => api.stop(chat.id)),
   onOptions: guard(setOptions),
   onError: (text) => warn(text),
   onEditLast: () => {
@@ -61,7 +62,7 @@ const dictation = new Dictation({ composer, chat: () => chat, notify, warn: (tex
 const handlers = {
   onEdit: editMessage,
   onRetry: guard(retry),
-  onContinue: () => send({ text: "Continue", images: [] }),
+  onContinue: guard(() => send({ text: "Continue", images: [] })),
   onDecide: guard(async (callId, allow, always) => {
     const { id } = chat;
     if (always) await setOptions({ auto: true });
@@ -84,6 +85,7 @@ let opening = 0; // Counts up, so that a slow chat does not replace one opened l
 /** With `found`, a search result, go to the words in it. */
 async function open(id, { found, again = false } = {}) {
   if (id && id === chat?.id && !found && !again) return composer.prompt.focus();
+  if ($("title").isContentEditable) $("title").blur(); // Saves the name you were typing.
   follower.rest(); // Keep the place in the chat being left.
   if (!again) dictation.cancel();
   const turn = ++opening;
@@ -102,12 +104,16 @@ async function open(id, { found, again = false } = {}) {
   chat = next;
   localStorage.setItem("open", id ?? "");
   hideNotice();
-  composer.open(id ?? NEW, chat?.options ?? remembered.get());
+  const options = chat?.options ?? remembered.get();
+  if (again) composer.setOptions(options); // Images and the cursor stay where they are.
+  else composer.open(id ?? NEW, options);
   drawThread(found?.message);
   if (found) showFound(found);
   sidebar.update({ selected: id });
-  if (narrow.matches) showSidebar(false);
-  composer.prompt.focus();
+  if (!again) {
+    if (narrow.matches) showSidebar(false);
+    composer.prompt.focus();
+  }
   readAheadSoon();
 }
 
@@ -124,6 +130,7 @@ function drawThread(reach) {
   firstShown = Math.max(0, messages.length - PAGE);
   if (target >= 0) firstShown = Math.max(0, Math.min(firstShown, target - PAGE / 4));
   unmark();
+  shown.clear();
   $("thread").replaceChildren(...messages.slice(firstShown).map(drawMessage));
   drawEarlierButton();
   $("welcome").hidden = messages.length > 0;
@@ -290,10 +297,7 @@ function follow() {
     if (event.type === "title") return showTitle(event.title);
     if (event.type === "done") return finish(event);
     live.apply(event);
-    if (event.part?.status === "waiting") {
-      getAttention();
-      offerDecision();
-    }
+    if (event.part?.status === "waiting") getAttention();
   };
   stopWatching = watch(id, onEvent, () => chat?.id === id && reopen());
 }
@@ -315,7 +319,6 @@ function resume(message) {
   shown.set(message.id, view);
   chat.messages[chat.messages.length - 1] = message;
   setLive(view);
-  if (message.parts.at(-1)?.status === "waiting") offerDecision();
 }
 
 function finish({ message, next }) {
@@ -359,13 +362,6 @@ async function hurry(item) {
   const here = chat;
   const { reply } = await api.sendFirst(here.id, item.id);
   if (reply) catchUp(here); // The reply had just ended, so this one began by itself.
-}
-
-/** Return answers the question, unless you are in the middle of typing. */
-function offerDecision() {
-  requestAnimationFrame(() => {
-    if (composer.empty) live?.node.querySelector(".allow")?.focus({ preventScroll: true });
-  });
 }
 
 function drawQueue() {
@@ -448,15 +444,16 @@ async function putAway(ids, gone = true) {
 
 function rename() {
   const title = $("title");
+  const here = chat;
   title.contentEditable = "true";
   title.focus();
   getSelection().selectAllChildren(title);
-  const finishRename = async (save) => {
+  const finishRename = async () => {
     title.contentEditable = "false";
     title.removeEventListener("keydown", onKey);
     const text = title.textContent.trim();
-    if (save && text && text !== chat.title) {
-      ({ title: chat.title } = await api.updateChat(chat.id, { title: text }));
+    if (text && text !== here.title) {
+      ({ title: here.title } = await api.updateChat(here.id, { title: text }));
       sidebar.refresh();
     }
     drawHeader();
@@ -465,11 +462,11 @@ function rename() {
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.key === "Escape") title.textContent = chat.title;
+    if (event.key === "Escape") title.textContent = here.title;
     title.blur();
   };
   title.addEventListener("keydown", onKey);
-  title.addEventListener("blur", () => finishRename(true), { once: true });
+  title.addEventListener("blur", guard(finishRename), { once: true });
 }
 
 /** What you most likely want from the last reply: its last code block, or all of it. */
@@ -692,7 +689,8 @@ const shortcuts = {
   "ctrl+meta+a": () => chat && guard(archive)([chat.id]),
   Escape: () => {
     if (dictation.state !== "off") dictation.finish();
-    else if (live) api.stop(chat.id);
+    else if (sidebar.picked.size) sidebar.unpick();
+    else if (live) composer.onStop();
   },
 };
 

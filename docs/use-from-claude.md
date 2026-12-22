@@ -1,7 +1,10 @@
 # Use it from Claude
 
 Local Chat includes an [MCP](https://modelcontextprotocol.io) server, so Claude can hand
-work to the model on your Mac: private text, bulk rewording, or a second opinion.
+work to the model on your Mac: bulk rewording, a first draft, or a second opinion.
+
+Claude sees what it asks and what comes back. For text that must stay on your Mac, type it
+into Local Chat yourself.
 
 ## Connect
 

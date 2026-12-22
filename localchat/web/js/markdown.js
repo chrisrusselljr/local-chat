@@ -23,7 +23,8 @@ markdown.renderer.rules.image = (tokens, index) => {
   return `<a href="${url}">${markdown.utils.escapeHtml(content || url)}</a>`;
 };
 
-const HIGHLIGHT_LIMIT = 30000;
+const HIGHLIGHT_LIMIT = 30000; // Characters in one stretch of code.
+const REMEMBERED = 5000; // Stretches of code already coloured.
 // Languages highlight.js left out of its common set, drawn like a close relative.
 const RELATIVES = {
   bash: ["dockerfile", "docker", "fish", "powershell", "ps1", "nginx"],
@@ -37,8 +38,10 @@ const RELATIVES = {
 for (const [languageName, names] of Object.entries(RELATIVES)) window.hljs.registerAliases(names, { languageName });
 
 function highlight(code, language) {
-  if (!window.hljs.getLanguage(language) || code.length > HIGHLIGHT_LIMIT) return "";
-  return code.split(STRETCH).map((stretch) => colour(stretch, language)).join("");
+  if (!window.hljs.getLanguage(language)) return "";
+  const stretches = code.split(STRETCH);
+  const growing = colour(stretches.pop(), language);
+  return stretches.map((stretch) => remember(stretch, language)).join("") + growing;
 }
 
 /**
@@ -48,14 +51,22 @@ function highlight(code, language) {
 const STRETCH = /(?<=\n\n)(?=[^\s])/;
 const coloured = new Map();
 
-function colour(code, language) {
+function remember(code, language) {
   const key = `${language}\n${code}`;
   if (!coloured.has(key)) {
-    if (coloured.size > 500) coloured.clear();
-    coloured.set(key, window.hljs.highlight(code, { language, ignoreIllegals: true }).value);
+    if (coloured.size > REMEMBERED) coloured.clear();
+    coloured.set(key, colour(code, language));
   }
   return coloured.get(key);
 }
+
+function colour(code, language) {
+  if (code.length > HIGHLIGHT_LIMIT) return markdown.utils.escapeHtml(code);
+  return window.hljs.highlight(code, { language, ignoreIllegals: true }).value;
+}
+
+const HALF_A_NUMBER = /(^|\n)[ \t]*\d{1,9}[.)]?[ \t]*$/; // It may become the next list item.
+const LINK_ADDRESS = /^ {0,3}\[[^\]\n]+\]:/m; // “[1]: https://…”, used by links anywhere above it.
 
 export class Prose {
   constructor() {
@@ -68,19 +79,21 @@ export class Prose {
 
   /** Show `source`. It must extend the previous one; otherwise redraw. */
   update(source, { final = false } = {}) {
-    if (!source.startsWith(this.source)) {
+    const whole = final && LINK_ADDRESS.test(source);
+    if (whole || !source.startsWith(this.source)) {
       this.frozen = 0;
       this.tail = el("div");
       this.node.replaceChildren(this.tail);
     }
     this.source = source;
-    this.freezeFinishedBlocks();
-    const rest = source.slice(this.frozen);
+    const shown = final ? source : source.replace(HALF_A_NUMBER, "$1");
+    if (!whole) this.freezeFinishedBlocks(shown);
+    const rest = shown.slice(this.frozen);
     draw(this.tail, final ? rest : completeInline(rest), { final });
   }
 
-  freezeFinishedBlocks() {
-    const rest = this.source.slice(this.frozen);
+  freezeFinishedBlocks(source) {
+    const rest = source.slice(this.frozen);
     const start = lastBlockStart(rest);
     if (!start) return;
     draw(this.tail, rest.slice(0, start));

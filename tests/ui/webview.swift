@@ -30,6 +30,14 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         web.navigationDelegate = self
         web.configuration.userContentController.addScriptMessageHandler(
             self, contentWorld: .page, name: "trackpad")
+        if ProcessInfo.processInfo.environment["AS_APP"] != nil {
+            let bridge = """
+                window.sent = [];
+                window.webkit.messageHandlers.app = { postMessage: async (message) => void sent.push(message) };
+                """
+            web.configuration.userContentController.addUserScript(
+                WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         // Pages in a window that cannot be seen are paused, unless told otherwise.
         window.contentView = web
         window.setFrameOrigin(NSPoint(x: -20_000, y: 0))

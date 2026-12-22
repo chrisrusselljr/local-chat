@@ -53,8 +53,8 @@ export class Follower {
   /** Every automatic move lands exactly at the end, so an upward one is the reader's. */
   notice() {
     const { scrollTop, scrollHeight } = this.scroller;
-    // Shrinking content pulls the view up too; only a real scroll lets go.
-    const movedUp = scrollTop < this.lastTop - 2 && scrollHeight >= this.lastHeight;
+    // Content that shrinks pulls the view up too, even if it has grown again by now.
+    const movedUp = scrollTop < this.lastTop - 2 && scrollHeight === this.lastHeight;
     const movedDown = scrollTop > this.lastTop;
     this.lastTop = scrollTop;
     this.lastHeight = scrollHeight;

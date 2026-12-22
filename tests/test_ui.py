@@ -1,6 +1,7 @@
 """The interface, driven in the same web engine the Mac app uses."""
 
 import json
+import os
 import platform
 import re
 import shutil
@@ -52,6 +53,8 @@ await until(() => $("#model").textContent);
 class PageTestCase(ServerTestCase):
     """Runs scripts in the real interface, in the web engine the app uses."""
 
+    native = False  # As if inside the Mac app: what it is asked to do lands in `sent`.
+
     @classmethod
     def setUpClass(cls) -> None:
         source = ROOT / "tests/ui/webview.swift"
@@ -67,6 +70,7 @@ class PageTestCase(ServerTestCase):
             file.flush()
             result = subprocess.run(
                 [RUNNER, f"http://{self.host}/", file.name],
+                env=os.environ | ({"AS_APP": "yes"} if self.native else {}),
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -467,6 +471,32 @@ class InterfaceTest(PageTestCase):
             await swipe(-300, 60);
             await pause(300);
             equal(atEnd(), true);
+        """
+        )
+
+    def test_a_step_that_changes_size_does_not_lose_the_end(self):
+        """A question closes and its output opens, all between two frames."""
+        self.model.steps = [say("\n\n".join(f"Line {n}" for n in range(60)))]
+        self.check(
+            """
+            send("Go");
+            await settled();
+            const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const add = (height) => {
+              const box = document.createElement("div");
+              box.style.height = height + "px";
+              $(".assistant").append(box);
+              return box;
+            };
+            const question = add(200);
+            await frames();
+            question.remove();
+            $("#scroller").scrollHeight; // The page measures itself in between.
+            add(240);
+            await frames();
+            equal($("#to-bottom").hidden, true);
+            const { scrollHeight, scrollTop, clientHeight } = $("#scroller");
+            equal(scrollHeight - scrollTop - clientHeight < 2, true);
         """
         )
 

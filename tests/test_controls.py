@@ -2,7 +2,7 @@
 
 from localchat import config
 
-from .support import say
+from .support import call, say
 from .test_ui import PageTestCase
 
 MORE_HELPERS = """
@@ -233,5 +233,99 @@ class ControlsTest(PageTestCase):
             equal(all("#menu button").map((b) => b.textContent), ["Archive", "Delete"]);
             option("Archive").click();
             await until(() => !$(".chat-row"));
+        """
+        )
+
+    def test_a_question_does_not_take_the_keyboard_and_return_allows_it(self):
+        self.model.steps = [
+            call(("run_command", {"command": "echo ran"})),
+            say("Done"),
+        ]
+        options = {"folder": str(self.folder)}
+        self.store.update_chat(self.store.create_chat(options)["id"], title="A")
+        self.check(
+            """
+            (await until(() => $(".chat-row a"))).click();
+            await until(() => $("#title").textContent === "A");
+            send("Go");
+            $("#search").focus();
+            await until(() => $(".approval"));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            equal(document.activeElement.id, "search");
+            $("#prompt").focus();
+            key("Enter");
+            await settled();
+            equal(all(".step .output").at(-1).textContent, "ran");
+        """
+        )
+
+    def test_only_the_last_reply_can_be_retried(self):
+        self.model.steps = [say("One"), say("Two")]
+        self.check(
+            """
+            send("First");
+            await settled();
+            send("Second");
+            await until(() => all(".assistant").length === 2);
+            await settled();
+            equal(all(".retry").map((b) => b.offsetWidth > 0), [false, true]);
+        """
+        )
+
+    def test_a_name_is_kept_when_you_go_to_a_new_chat(self):
+        self.store.update_chat(self.store.create_chat()["id"], title="Old")
+        self.check(
+            """
+            (await until(() => $(".chat-row a"))).click();
+            await until(() => $("#title").textContent === "Old");
+            choose("Rename");
+            $("#title").textContent = "Better";
+            key("n", command);
+            await until(() => $(".chat-row a").title === "Better");
+            equal($("#title").textContent, "New chat");
+        """
+        )
+
+    def test_searching_and_picking_with_the_keyboard(self):
+        for title in ("Zebra", "Newest"):
+            self.store.update_chat(self.store.create_chat()["id"], title=title)
+        self.check(
+            """
+            await until(() => all(".chat-row").length === 2);
+            $("#search").focus();
+            $("#search").value = "Zebra";
+            $("#search").dispatchEvent(new Event("input"));
+            key("Enter");
+            await until(() => $("#title").textContent === "Zebra");
+            $("#search").value = "";
+            $("#search").dispatchEvent(new Event("input"));
+            await until(() => all(".chat-row").length === 2);
+            $(".chat-row a").dispatchEvent(new MouseEvent("click", { metaKey: true, bubbles: true, cancelable: true }));
+            equal(all(".chat-row.picked").length, 1);
+            key("Escape");
+            equal(all(".chat-row.picked").length, 0);
+        """
+        )
+
+
+class InTheAppTest(PageTestCase):
+    """The Mac app does the copying itself, through its own bridge."""
+
+    native = True
+
+    def test_formatted_text_goes_through_the_app(self):
+        self.model.steps = [say("Some **bold** words")]
+        self.check(
+            """
+            const copies = () => sent.filter(({ action }) => action === "copy").map(({ html, text }) => [html.includes("<strong>bold</strong>"), text]);
+            send("Hi");
+            await settled();
+            await press("Copy");
+            equal(copies(), [[true, "Some bold words"]]);
+            getSelection().selectAllChildren($(".prose"));
+            const clipboardData = new DataTransfer();
+            $(".prose").dispatchEvent(new ClipboardEvent("copy", { clipboardData, bubbles: true }));
+            await until(() => copies().length === 2);
+            equal(copies()[1], [true, "Some bold words"]);
         """
         )

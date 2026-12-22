@@ -16,6 +16,12 @@ export function patch(old, fresh) {
   while (old.childNodes.length > wanted.length) old.lastChild.remove();
 }
 
+/** For an element with only text in it. */
+export function setText(element, text) {
+  if (!element.firstChild) element.append("");
+  if (element.firstChild.data !== text) write(element.firstChild, text);
+}
+
 /** Added words leave what is selected in the text alone. */
 function write(node, text) {
   if (text.startsWith(node.data)) node.appendData(text.slice(node.data.length));
