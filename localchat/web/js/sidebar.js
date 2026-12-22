@@ -14,6 +14,7 @@ export class Sidebar {
   constructor(handlers) {
     this.handlers = handlers;
     this.chats = [];
+    this.rows = new Map(); // Chat id → its row.
     this.active = {};
     this.selected = null;
     this.picked = new Set();
@@ -66,10 +67,23 @@ export class Sidebar {
   }
 
   update({ selected = this.selected, active = this.active }) {
-    const changed = selected !== this.selected || JSON.stringify(active) !== JSON.stringify(this.active);
+    const before = this.active;
+    const changed = Object.keys({ ...before, ...active }).filter((id) => before[id] !== active[id]);
+    if (selected !== this.selected) changed.push(this.selected, selected);
     this.selected = selected;
     this.active = active;
-    if (changed) this.draw();
+    this.redraw(changed);
+  }
+
+  /** Only these rows: with a thousand chats, drawing the whole list is slow. */
+  redraw(ids) {
+    for (const id of new Set(ids)) {
+      const old = this.rows.get(id);
+      if (!old) continue;
+      const row = this.row(this.chats.find((chat) => chat.id === id));
+      old.replaceWith(row);
+      this.rows.set(id, row);
+    }
   }
 
   // -- Picking several --------------------------------------------------------
@@ -88,9 +102,11 @@ export class Sidebar {
   }
 
   unpick() {
+    const before = [...this.picked];
     this.picked.clear();
     this.lastPicked = null;
-    this.draw();
+    this.redraw(before);
+    this.drawPicked();
   }
 
   onKey(event) {
@@ -117,15 +133,17 @@ export class Sidebar {
   // -- Drawing ----------------------------------------------------------------
 
   draw() {
-    const rows = [];
+    const list = [];
     let group = "";
+    this.rows = new Map();
     for (const chat of this.chats) {
       const label = this.groupOf(chat);
-      if (label !== group) rows.push(el("h2", {}, (group = label)));
-      rows.push(this.row(chat));
+      if (label !== group) list.push(el("h2", {}, (group = label)));
+      this.rows.set(chat.id, this.row(chat));
+      list.push(this.rows.get(chat.id));
     }
-    if (!rows.length) rows.push(el("p", {}, this.emptyText()));
-    $("chats").replaceChildren(...rows);
+    if (!list.length) list.push(el("p", {}, this.emptyText()));
+    $("chats").replaceChildren(...list);
     this.drawPicked();
     $("shelf").textContent = this.onShelf ? "‹ Back to chats" : "Archived and deleted";
   }

@@ -215,6 +215,17 @@ SCRIPTS = {
           "slowest frame ms": Math.round(gaps.at(-1)), "slow frames %": +(100 * gaps.filter((g) => g > 34).length / gaps.length).toFixed(1),
           "typing delay ms (95th)": Math.round(typing[Math.floor(typing.length * 0.95)]) });
     """,
+    "tidy up": """
+        await until(() => all(".chat-row").length === 1000);
+        const click = (row, keys) => row.querySelector("a").dispatchEvent(new MouseEvent("click", { ...keys, bubbles: true, cancelable: true }));
+        const time = async (act, check) => { const start = performance.now(); act(); await until(check); await frame(); return Math.round(performance.now() - start); };
+        click(all(".chat-row")[100], { metaKey: true });
+        const pick = await time(() => click(all(".chat-row")[299], { shiftKey: true }), () => all(".picked").length === 200);
+        const archive = await time(() => button("Archive").click(), () => all(".chat-row").length === 800);
+        const undo = await time(() => button("Undo").click(), () => all(".chat-row").length === 1000);
+        const search = await time(() => { $("#search").value = "heron"; $("#search").dispatchEvent(new Event("input")); }, () => all(".chat-row").length === 1);
+        return JSON.stringify({ "pick 200 chats ms": pick, "archive them ms": archive, "undo ms": undo, "search as you type ms": search });
+    """,
     "find": """
         await until(() => $(`.chat-row a[href="#${LONG}"]`));
         $("#search").value = "heron nest"; $("#search").dispatchEvent(new Event("input"));
