@@ -1,0 +1,67 @@
+# How it works
+
+```
+Local Chat.app ── starts ──> python3 -m localchat ── starts ──> llama-server
+ (AppKit window,              (chats, tools, context,            (the model,
+  WebKit view)  <── HTTP ──>   streaming)            <── HTTP ──>  on the GPU)
+                                     ^
+Claude ── local-chat-mcp ────────────┘
+```
+
+Each part stops when the one that started it goes away, so nothing is left running.
+
+| Path | What it does |
+|---|---|
+| `macos/main.swift` | Window, menus, folder and save panels, starting and stopping |
+| `localchat/server.py` | HTTP API and static files, on 127.0.0.1 only |
+| `localchat/engine.py` | Runs a reply: generate, use tools, repeat |
+| `localchat/history.py` | Fits a conversation into the model's context |
+| `localchat/model.py` | Starts llama-server and talks to it |
+| `localchat/library.py` | Which models are installed, and which is chosen |
+| `localchat/store.py` | Chats in one SQLite file |
+| `localchat/tools/` | Files, commands, web, GitHub, checklist |
+| `localchat/mcp.py` | Lets Claude ask the local model |
+| `localchat/web/` | The interface |
+
+## Decisions worth knowing
+
+**One shape for messages.** A message is an ordered list of parts: text, thinking,
+image, tool. The same list is stored, streamed, drawn, and replayed to the model, so
+there is no translation between them to get wrong.
+
+**A reply does not belong to a request.** It runs on its own thread. Anyone watching
+gets a snapshot and then live events, so switching chats, reloading or losing the
+connection never interrupts it.
+
+**The model is held one step at a time.** There is one model, so chats take turns. The
+turn is given back while tools run or wait for your approval. A chat waiting for you
+never blocks another one.
+
+**Reading is what is slow.** An M1 Max reads about 400 tokens a second, so 50,000 tokens
+take two minutes unless they are still in llama.cpp's cache, which needs the start of the
+prompt to stay identical. That shapes the whole of `history.py`:
+
+- Room is made rarely and in big steps, and what was removed is saved.
+- Old tool output goes first, if that is enough. Otherwise the oldest messages become a
+  summary.
+- The summary is requested at the end of the conversation that is already cached.
+- It happens between messages, once a chat is three-quarters full, and the shorter chat
+  is loaded in advance. A new message always interrupts it.
+
+**Small models need guard rails, not more prompting.** Repeating an identical look-up is
+refused, thinking has a token limit, and a reply stops after 50 steps.
+
+**Tools say what they will do before they do it.** Each call becomes an `Action` with a
+title, a detail such as a diff, and a function. Anything that changes the Mac waits for a
+yes. Edited files are backed up first. Files that look like secrets are off limits, web
+pages on private addresses are refused, and with a folder open, a link the model made up
+needs approval because it could carry file contents out.
+
+**No framework and no packages.** The interface is small enough that plain modules stay
+readable, and there is nothing to update or audit except two vendored libraries
+(markdown-it and highlight.js).
+
+## Tests
+
+`make test` runs everything in parallel with a scripted model (`tests/support.py`).
+`tests/test_ui.py` drives the real interface in WebKit, the engine the app uses.
