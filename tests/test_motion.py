@@ -6,7 +6,6 @@ from .support import call, say, slowly
 from .test_ui import PageTestCase
 
 WATCHING = """
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gap = () => { const s = $("#scroller"); return Math.round(s.scrollHeight - s.scrollTop - s.clientHeight); };
 /** Everything `look` returned, whenever the conversation changed. */
 const watch = (look) => {

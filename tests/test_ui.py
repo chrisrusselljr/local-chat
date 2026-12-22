@@ -38,6 +38,11 @@ const type = (text) => {
   $("#prompt").dispatchEvent(new Event("input"));
 };
 const send = (text) => (type(text), $("#composer").requestSubmit());
+/** At least `ms`, and until the page has been drawn again, however slow this Mac is. */
+const pause = async (ms) => {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+};
 const settled = () => until(() => $(".assistant:last-child .retry"), "a finished reply");
 const equal = (got, expected) => {
   if (JSON.stringify(got) !== JSON.stringify(expected))
@@ -398,7 +403,7 @@ class InterfaceTest(PageTestCase):
         return chat
 
     PLACE = """
-        const scroller = $("#scroller"), pause = (ms) => new Promise((done) => setTimeout(done, ms));
+        const scroller = $("#scroller");
         const show = async (title) => {
           (await until(() => $(`.chat-row a[title="${title}"]`))).click();
           await until(() => $("#title").textContent === title);
@@ -460,7 +465,9 @@ class InterfaceTest(PageTestCase):
             await until(atEnd);
             const before = place();
             await swipe(4, 25);
-            equal([place() > before + 60, atEnd()], [true, false]);
+            await until(() => place() > before + 60);
+            await pause(50);
+            equal(atEnd(), false);
             const still = place(), length = code.textContent.length;
             code.scrollLeft = 90;
             getSelection().selectAllChildren(code.querySelector(".hljs-number"));
@@ -545,7 +552,6 @@ class InterfaceTest(PageTestCase):
 
     DICTATE = """
             let session;
-            const pause = (ms) => new Promise((done) => setTimeout(done, ms));
             const dictate = () => (session = localChat.dictate());
             const hear = (text, done = false) => localChat.heard({ session, text, done, problem: "" });
             const state = () => $("#composer").dataset.dictation;
@@ -633,7 +639,6 @@ class InterfaceTest(PageTestCase):
         return chat
 
     SLOWLY = """
-            const pause = (ms) => new Promise((done) => setTimeout(done, ms));
             const fetched = window.fetch;
             const delay = (ending, ms) => (window.fetch = async (url, options) => {
               const response = await fetched(url, options);

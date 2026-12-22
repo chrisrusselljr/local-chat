@@ -1,5 +1,6 @@
 """Runs the tests in parallel: most by file, the slower interface tests one by one."""
 
+import os
 import subprocess
 import sys
 import unittest
@@ -26,7 +27,7 @@ def run(name: str) -> tuple[str, subprocess.CompletedProcess]:
 
 def main() -> None:
     failed = False
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(min(6, os.cpu_count() or 2)) as pool:
         for name, result in pool.map(run, names()):
             summary = result.stderr.strip().splitlines()[-1]
             print(f"{'ok  ' if result.returncode == 0 else 'FAIL'}  {name}  {summary}")
