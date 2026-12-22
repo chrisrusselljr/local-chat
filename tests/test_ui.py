@@ -275,6 +275,69 @@ class InterfaceTest(PageTestCase):
         """
         )
 
+    def test_an_image_stays_out_of_the_chat_you_went_to(self):
+        other = self.store.create_chat()["id"]
+        self.store.update_chat(other, title="Other")
+        self.check(
+            """
+            const real = window.fetch;
+            let arrive;
+            const arrived = new Promise((resolve) => (arrive = resolve));
+            let asked = false;
+            window.fetch = async (url, options) => {
+              const answer = await real(url, options);
+              if (url === "/api/images") { asked = true; await arrived; }
+              return answer;
+            };
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 8;
+            canvas.getContext("2d").fillRect(0, 0, 8, 8);
+            const picture = await new Promise((done) => canvas.toBlob(done));
+            const drop = () => {
+              const dataTransfer = new DataTransfer();
+              dataTransfer.items.add(new File([picture], "a.png", { type: "image/png" }));
+              document.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true }));
+            };
+            drop();
+            await until(() => asked, "the upload");
+            (await until(() => $('.chat-row a[title="Other"]'))).click();
+            await until(() => $("#title").textContent === "Other");
+            arrive();
+            await pause(200);
+            equal(all(".attachment").length, 0);
+            drop();
+            await until(() => all(".attachment").length === 1, "a picture for this chat");
+        """
+        )
+
+    def test_a_message_you_remove_leaves_the_queue_as_it_moves_on(self):
+        self.model.steps = [unfinished("Half"), unfinished("Second answer")]
+        remove = self.app.engine.unqueue
+
+        def slowly(chat, item):
+            waiting = self.store.chat(chat)["queue"]
+            if len(waiting) == 2 and item == waiting[1]["id"]:
+                self.app.engine.send_first(chat, waiting[0]["id"])
+                time.sleep(0.5)
+            return remove(chat, item)
+
+        self.app.engine.unqueue = slowly
+        self.check(
+            """
+            const queue = () => all(".queued span").map((span) => span.textContent);
+            send("First");
+            await until(() => $(".assistant .prose")?.textContent.trim() === "Half");
+            for (const text of ["Second", "Third"]) {
+              const before = queue().length;
+              send(text);
+              await until(() => queue().length === before + 1);
+            }
+            all(".queued [title='Don’t send']")[1].click();
+            await until(() => $(".assistant:last-child .prose")?.textContent.trim() === "Second answer");
+            await until(() => queue().length === 0, "an empty queue");
+        """
+        )
+
     def test_permission_is_asked_in_the_chat(self):
         run = call(("run_command", {"command": "echo ran"}))
         self.model.steps = [run, say("All done")]

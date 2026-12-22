@@ -406,7 +406,7 @@ function drawQueue() {
       button("close", "Don’t send", async () => {
         const here = chat;
         await api.unqueue(here.id, item.id);
-        here.queue = here.queue.filter((other) => other !== item);
+        here.queue = here.queue.filter(({ id }) => id !== item.id);
         drawQueue();
       }));
   }));
