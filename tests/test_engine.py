@@ -98,7 +98,7 @@ class ToolUseTest(TestCase):
         self.assertEqual(tools_in(reply)[0]["status"], "denied")
         self.assertEqual((self.folder / "a.txt").read_text(), "apple\n")
         self.assertIn(
-            "not to allow", engine.model.requests[-1]["messages"][-1]["content"]
+            "said no", engine.model.requests[-1]["messages"][-1]["content"]
         )
 
     def test_auto_does_not_ask(self):

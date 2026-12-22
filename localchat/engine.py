@@ -46,6 +46,12 @@ OUT_OF_THOUGHTS = "\n\nThat is enough thinking. I will answer now.\n"
 THINKING_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0}
 
 
+DENIED = (
+    "The user said no. Do not ask for this again or try another way around it. Say what "
+    "you would have done and ask what they prefer."
+)
+
+
 class Busy(Exception):
     pass
 
@@ -384,9 +390,7 @@ class Reply:
             action = self._prepare(tools, context, call)
             self._change(part, title=action.title, detail=action.detail)
             if action.needs_approval and not self._approved(part):
-                self._change(
-                    part, status="denied", result="The user chose not to allow this."
-                )
+                self._change(part, status="denied", result=DENIED)
                 return
             self._refuse_repeat(call, changes_things=action.needs_approval)
             started = time.monotonic()
