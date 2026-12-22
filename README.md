@@ -3,7 +3,9 @@
 A Mac app for chatting with a language model that runs on your own computer. It opens
 from an icon, works offline, and keeps every chat on your Mac.
 
-![A reply with a checklist and its steps](docs/images/task.png)
+| Working on a project | Writing something to paste |
+|---|---|
+| ![A coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![An email draft with a list and a table, in light mode](docs/images/chat.png) |
 
 - **Chat that is easy to reuse.** Copy gives you the answer alone: formatted in Mail,
   Docs and Notes, clean text in Messages, columns in a spreadsheet.

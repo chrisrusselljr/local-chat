@@ -1,7 +1,7 @@
 // Opens a page in the same web engine as the app, runs a script in it, and
 // prints what the script returns. With an image path, also takes a picture.
 //
-//     webview URL SCRIPT_FILE [WIDTH HEIGHT IMAGE.png [dark]]
+//     webview URL SCRIPT_FILE [WIDTH HEIGHT IMAGE.png [dark|light]]
 
 import AppKit
 import WebKit
@@ -33,7 +33,8 @@ final class Runner: NSObject, WKNavigationDelegate {
             unsafeBitCast(web.method(for: keepDrawing), to: Setter.self)(web, keepDrawing, false)
         }
         window.orderBack(nil)
-        if arguments.last == "dark" { web.appearance = NSAppearance(named: .darkAqua) }
+        let looks: [String: NSAppearance.Name] = ["dark": .darkAqua, "light": .aqua]
+        if let look = looks[arguments.last!] { web.appearance = NSAppearance(named: look) }
         web.load(URLRequest(url: URL(string: arguments[1])!))
     }
 
