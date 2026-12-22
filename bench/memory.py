@@ -19,6 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from bench import attach, politely
 from localchat.history import History
 from localchat.model import Cancel, Model
 from localchat.store import Store
@@ -293,19 +294,6 @@ def script(rounds: int, paste: int) -> list[tuple[str, str]]:
     return [(said, answer) for _, said, answer in sorted(timeline)]
 
 
-def attach() -> Model:
-    model = Model()
-    model._bring_up() if _app_is_open(model) else exit("Open Local Chat first.")
-    return model
-
-
-def _app_is_open(model: Model) -> bool:
-    from localchat.model import _api_key
-
-    model._key = _api_key()
-    return model._reachable()
-
-
 def play(rounds: int, model: Model) -> tuple[dict, History, Store, str]:
     folder = tempfile.TemporaryDirectory()
     store = Store(Path(folder.name) / "chats.sqlite")
@@ -319,7 +307,7 @@ def play(rounds: int, model: Model) -> tuple[dict, History, Store, str]:
             chat, "assistant", [{"type": "text", "text": answer}], {"status": "done"}
         )
         before, clock = store.chat(chat)["summary_through"], time.monotonic()
-        history.tidy(store.messages(chat), Cancel())
+        politely(lambda cancel: history.tidy(store.messages(chat), cancel))
         if store.chat(chat)["summary_through"] != before:
             condensed.append(round(time.monotonic() - clock, 1))
             print(f"  condensed in {condensed[-1]} s", flush=True)
@@ -328,7 +316,7 @@ def play(rounds: int, model: Model) -> tuple[dict, History, Store, str]:
 
 
 def ask(
-    history: History, store: Store, chat: str, question: str
+    history: History, store: Store, chat: str, question: str, cancel: Cancel
 ) -> tuple[str, float, int]:
     """The answer, seconds until its first word, and the prompt's size."""
     messages = store.messages(chat)
@@ -343,9 +331,9 @@ def ask(
         }
     )
     clock, first, text = time.monotonic(), None, []
-    request = history.request(messages, Cancel(), lambda status: None)
+    request = history.request(messages, cancel, lambda status: None)
     settings = {"max_tokens": 160, "temperature": 0, **history.without_thinking}
-    for chunk in history.model.stream(request | settings, Cancel()):
+    for chunk in history.model.stream(request | settings, cancel):
         for choice in chunk.get("choices", []):
             if word := choice["delta"].get("content"):
                 first = first or time.monotonic() - clock
@@ -368,7 +356,9 @@ def main() -> None:
     questions += [(k, q, UNKNOWN, None) for k, q in NEVER_SAID]
     answers = []
     for kind, question, must, must_not in questions:
-        answer, first, size = ask(history, store, chat, question)
+        answer, first, size = politely(
+            lambda cancel: ask(history, store, chat, question, cancel)
+        )
         right = bool(re.search(must, answer, re.S)) and not (
             must_not and re.search(must_not, answer)
         )

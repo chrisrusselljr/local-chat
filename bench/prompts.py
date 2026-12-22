@@ -15,8 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from bench import attach, politely
 from localchat.history import History
-from localchat.model import Cancel
 from localchat.store import Store
 
 FIRST, LAST = "# Task", "Report what you changed."
@@ -48,8 +48,6 @@ return JSON.stringify(results);
 
 
 def write_replies(path: str) -> None:
-    from bench.memory import attach
-
     model, replies = attach(), []
     with tempfile.TemporaryDirectory() as folder:
         store = Store(Path(folder) / "chats.sqlite")
@@ -64,7 +62,11 @@ def write_replies(path: str) -> None:
             }
             request = history._request([message]) | history.without_thinking
             replies.append(
-                model.complete(request | {"max_tokens": 1500, "seed": 1}, Cancel())
+                politely(
+                    lambda cancel: model.complete(
+                        request | {"max_tokens": 1500, "seed": 1}, cancel
+                    )
+                )
             )
             print(f"  {len(replies)}/{len(TOPICS)}", flush=True)
     Path(path).write_text(

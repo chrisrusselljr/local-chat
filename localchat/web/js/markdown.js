@@ -22,6 +22,17 @@ markdown.renderer.rules.image = (tokens, index) => {
 };
 
 const HIGHLIGHT_LIMIT = 30000;
+// Languages highlight.js left out of its common set, drawn like a close relative.
+const RELATIVES = {
+  bash: ["dockerfile", "docker", "fish", "powershell", "ps1", "nginx"],
+  xml: ["vue", "svelte", "astro"],
+  json: ["json5", "jsonl"],
+  ini: ["env", "dotenv", "hcl", "terraform", "tf", "properties"],
+  java: ["dart", "scala", "groovy", "gradle"],
+  typescript: ["prisma", "proto", "protobuf"],
+  ruby: ["elixir", "ex"],
+};
+for (const [languageName, names] of Object.entries(RELATIVES)) window.hljs.registerAliases(names, { languageName });
 
 function highlight(code, language) {
   if (!window.hljs.getLanguage(language) || code.length > HIGHLIGHT_LIMIT) return "";

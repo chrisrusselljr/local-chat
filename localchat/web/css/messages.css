@@ -195,13 +195,16 @@
 .hljs-keyword,
 .hljs-literal,
 .hljs-built_in,
-.hljs-selector-tag {
+.hljs-selector-tag,
+.hljs-bullet {
   color: var(--code-keyword);
 }
 
 .hljs-string,
 .hljs-attr,
+.hljs-attribute,
 .hljs-regexp,
+.hljs-code,
 .hljs-addition {
   color: var(--code-string);
 }
@@ -216,7 +219,10 @@
 .hljs-title,
 .hljs-name,
 .hljs-section,
-.hljs-type {
+.hljs-type,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-link {
   color: var(--code-title);
 }
 
@@ -224,6 +230,15 @@
 .hljs-quote,
 .hljs-meta {
   color: var(--code-comment);
+}
+
+.hljs-strong,
+.hljs-section {
+  font-weight: 600;
+}
+
+.hljs-emphasis {
+  font-style: italic;
 }
 
 .hljs-deletion {
