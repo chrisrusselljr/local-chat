@@ -1,5 +1,6 @@
 // Opens a page in the same web engine as the app, runs a script in it, and
-// prints what the script returns. With an image path, also takes a picture.
+// prints what the script returns. With an image path, also takes a picture. A line
+// that says “// reload” in the script reloads the page before the rest runs.
 //
 //     webview URL SCRIPT_FILE [WIDTH HEIGHT IMAGE.png [dark|light]]
 
@@ -10,6 +11,7 @@ final class Runner: NSObject, WKNavigationDelegate {
     let arguments = CommandLine.arguments
     let web: WKWebView
     let window: NSWindow
+    var visit = 0
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -42,9 +44,13 @@ final class Runner: NSObject, WKNavigationDelegate {
         Task { @MainActor in
             do {
                 let script = try String(contentsOfFile: arguments[2], encoding: .utf8)
-                let result = try await web.callAsyncJavaScript(script, contentWorld: .page)
+                let visits = script.components(separatedBy: "\n// reload\n")
+                let result = try await web.callAsyncJavaScript(
+                    visits[visit], contentWorld: .page)
+                if let result { print(result) }
+                visit += 1
+                if visit < visits.count { return _ = web.reload() }
                 if arguments.count > 5 { try await takePicture(arguments[5]) }
-                print(result ?? "")
                 exit(0)
             } catch {
                 let details = (error as NSError).userInfo["WKJavaScriptExceptionMessage"]
