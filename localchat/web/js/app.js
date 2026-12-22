@@ -4,7 +4,7 @@ import { api, watch } from "./api.js";
 import { chip, Composer } from "./composer.js";
 import { $, dress, el, icon } from "./dom.js";
 import { ask, isMenuOpen, openMenu, tell } from "./menu.js";
-import { AssistantMessage, textOf, userMessage } from "./messages.js";
+import { AssistantMessage, imagesOf, textOf, userMessage } from "./messages.js";
 import { mark, unmark } from "./find.js";
 import { getAttention, saveFile } from "./native.js";
 import { Follower, places } from "./scroll.js";
@@ -19,7 +19,6 @@ let live = null; // The reply being streamed into the open chat.
 let stopWatching = () => {};
 let firstShown = 0;
 let model = { state: "starting" };
-const queued = {}; // Chat id → messages waiting for the current reply.
 
 const remembered = {
   get: () => ({ web: true, thinking: "brief", ...JSON.parse(localStorage.getItem("options") ?? "{}") }),
@@ -43,6 +42,7 @@ const sidebar = new Sidebar({
 
 const composer = new Composer({
   onSend: guard(send),
+  onHurry: guard(async () => chat?.queue.length && live && api.sendFirst(chat.id, chat.queue[0].id)),
   onStop: () => api.stop(chat.id),
   onOptions: guard(setOptions),
   onError: (text) => warn(text),
@@ -106,7 +106,7 @@ function drawThread(reach) {
   setLive(messages.at(-1)?.meta.status === "running" ? shown.get(messages.at(-1).id) : null);
   if (!place || !follower.goTo(place)) follower.toBottom();
   if (live) follow();
-  else if (chat) sendQueued(messages.at(-1)?.meta.status);
+  else handBack();
 }
 
 function showFound({ message, words }) {
@@ -165,13 +165,10 @@ function drawContext() {
 
 // -- Sending ----------------------------------------------------------------
 
-async function send(message) {
-  if (live) {
-    (queued[chat.id] ??= []).push(message);
-    return drawQueue();
-  }
+/** While a reply is being written, a message waits its turn, or goes `first`. */
+async function send(message, first = false) {
   hideNotice();
-  let sent, reply;
+  let sent, reply, queue;
   try {
     if (!chat) {
       chat = { ...(await api.createChat(composer.options)), messages: [] };
@@ -179,11 +176,17 @@ async function send(message) {
       composer.open(chat.id, chat.options);
       sidebar.selected = chat.id;
     }
-    ({ message: sent, reply } = await api.send(chat.id, message));
+    const when = first ? "first" : "next";
+    ({ message: sent, reply, queue } = await api.send(chat.id, { ...message, when }));
   } catch (error) {
     composer.edit(message.text, message.images, message.replace); // Nothing you wrote is lost.
     throw error;
   }
+  if (queue) {
+    chat.queue = queue;
+    return drawQueue();
+  }
+  if (live) return reopen(); // The reply ended just as you sent this.
   if (message.replace) dropFrom(message.replace);
   addMessage(sent);
   addMessage(reply);
@@ -223,8 +226,7 @@ function dropFrom(id) {
 
 function editMessage(message) {
   if (live) return notify("Stop the reply before editing.");
-  const images = message.parts.filter((part) => part.type === "image").map(({ id }) => id);
-  composer.edit(textOf(message), images, message.id);
+  composer.edit(textOf(message), imagesOf(message), message.id);
   const later = chat.messages.length - 1 - chat.messages.indexOf(message);
   if (later > 1) notify("Sending this edit replaces everything after that message.", "Cancel", () => composer.edit(""));
 }
@@ -245,19 +247,20 @@ function follow() {
       return resume(event.message);
     }
     if (event.type === "title") return showTitle(event.title);
-    if (event.type === "done") return finish(event.message);
+    if (event.type === "done") return finish(event);
     live.apply(event);
     if (event.part?.status === "waiting") {
       getAttention();
       offerDecision();
     }
   };
-  const reload = async () => {
-    if (chat?.id !== id) return;
-    chat = null;
-    await open(id);
-  };
-  stopWatching = watch(id, onEvent, reload);
+  stopWatching = watch(id, onEvent, () => chat?.id === id && reopen());
+}
+
+function reopen() {
+  const { id } = chat;
+  chat = null;
+  return open(id);
 }
 
 function showTitle(title) {
@@ -277,31 +280,35 @@ function resume(message) {
   if (message.parts.at(-1)?.status === "waiting") offerDecision();
 }
 
-function finish(message) {
+function finish({ message, next }) {
   chat.messages[chat.messages.length - 1] = message;
   live.finish(message);
+  if (next) return carryOn(next);
   setLive(null);
   getAttention();
   drawContext();
   refreshState();
-  sendQueued(message.meta.status);
+  handBack();
 }
 
-/** The reply that messages were waiting for has ended, perhaps while you were elsewhere. */
-function sendQueued(status) {
-  const waiting = queued[chat.id];
-  if (!waiting?.length) return;
-  if (status === "done") {
-    const next = waiting.shift();
-    drawQueue();
-    guard(send)(next);
-  } else {
-    // Something went wrong or was stopped: hand the waiting text back.
-    composer.edit([...waiting.map(({ text }) => text), composer.prompt.value].filter(Boolean).join("\n\n"),
-      waiting.flatMap(({ images }) => images));
-    delete queued[chat.id];
-    drawQueue();
-  }
+/** The app has already started on the next message in the queue. */
+function carryOn({ message, reply, queue }) {
+  chat.queue = queue;
+  addMessage(message);
+  addMessage(reply);
+  setLive(shown.get(reply.id));
+  follow();
+}
+
+/** The reply was stopped or failed, so give back what was waiting for it. */
+async function handBack() {
+  if (!chat?.queue.length) return;
+  const waiting = chat.queue;
+  chat.queue = [];
+  drawQueue();
+  const images = [...waiting.flatMap(imagesOf), ...composer.images.map(({ id }) => id)];
+  composer.edit([...waiting.map(textOf), composer.prompt.value].filter(Boolean).join("\n\n"), images);
+  await Promise.all(waiting.map((item) => api.unqueue(chat.id, item.id)));
 }
 
 /** Return answers the question, unless you are in the middle of typing. */
@@ -312,15 +319,20 @@ function offerDecision() {
 }
 
 function drawQueue() {
-  const waiting = queued[chat?.id] ?? [];
-  $("queue").replaceChildren(...waiting.map((message) => {
-    const cancel = el("button", { type: "button", class: "icon-button", title: "Don’t send" });
-    dress(cancel, "close");
-    cancel.addEventListener("click", () => {
-      queued[chat.id] = waiting.filter((other) => other !== message);
-      drawQueue();
-    });
-    return el("div", { class: "queued" }, el("span", {}, `Next: ${message.text || "Image"}`), cancel);
+  $("queue").replaceChildren(...(chat?.queue ?? []).map((item, index) => {
+    const button = (name, title, action) => {
+      const node = el("button", { type: "button", class: "icon-button", title, onclick: guard(action) });
+      dress(node, name);
+      return node;
+    };
+    return el("div", { class: "queued" },
+      el("span", {}, `${index ? "Then" : "Next"}: ${textOf(item) || "Image"}`),
+      button("arrowUp", "Send now, instead of waiting", () => api.sendFirst(chat.id, item.id)),
+      button("close", "Don’t send", async () => {
+        chat.queue = chat.queue.filter((other) => other !== item);
+        drawQueue();
+        await api.unqueue(chat.id, item.id);
+      }));
   }));
 }
 
@@ -350,7 +362,6 @@ async function archive(ids, archived = true) {
 
 async function remove(ids) {
   await each(ids, api.deleteChat);
-  ids.forEach((id) => delete queued[id]);
   await putAway(ids);
   toast(`${count(ids)} deleted`, "Undo", () => restore(ids));
 }

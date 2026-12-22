@@ -6,6 +6,7 @@ import itertools
 import json
 import re
 import tempfile
+import time
 import threading
 import unittest
 from pathlib import Path
@@ -47,6 +48,14 @@ def _chunk(**delta) -> dict:
 def _end(reason: str) -> dict:
     timings = {"predicted_n": 10, "predicted_ms": 200, "cache_n": 5, "prompt_n": 20}
     return {"choices": [{"delta": {}, "finish_reason": reason}], "timings": timings}
+
+
+def unfinished(text: str):
+    """A step that writes `text` and then goes on until it is stopped."""
+    yield _chunk(content=text)
+    while True:
+        time.sleep(0.01)
+        yield _chunk(content="")
 
 
 class FakeModel:

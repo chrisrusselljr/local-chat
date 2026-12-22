@@ -28,8 +28,7 @@ CREATE TABLE IF NOT EXISTS chats (
     summary_through INTEGER NOT NULL DEFAULT 0,
     created REAL NOT NULL,
     updated REAL NOT NULL,
-    deleted REAL,
-    archived REAL
+    deleted REAL
 );
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -43,6 +42,9 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_by_chat ON messages(chat_id, id);
 CREATE INDEX IF NOT EXISTS chats_by_update ON chats(updated DESC);
 """
+
+# Added since the first version, so that its chats still open.
+ADDED = {"archived": "REAL", "queue": "TEXT NOT NULL DEFAULT '[]'"}
 
 UNTITLED = "New chat"
 KEEP_DELETED = 30 * 86400  # Seconds a deleted chat can still be restored.
@@ -61,9 +63,9 @@ class Store:
             "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;"
             "PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;" + SCHEMA
         )
-        columns = self._all("PRAGMA table_info(chats)")
-        if "archived" not in [column["name"] for column in columns]:
-            self._run("ALTER TABLE chats ADD COLUMN archived REAL")  # Before 1.1.
+        existing = {row["name"] for row in self._all("PRAGMA table_info(chats)")}
+        for name in ADDED.keys() - existing:
+            self._run(f"ALTER TABLE chats ADD COLUMN {name} {ADDED[name]}")
         if path != ":memory:":
             Path(path).chmod(0o600)
 
@@ -121,11 +123,12 @@ class Store:
         )
         if not rows:
             raise NotFound("This chat no longer exists.")
-        return {**dict(rows[0]), "options": json.loads(rows[0]["options"])}
+        chat = dict(rows[0])
+        return chat | {name: json.loads(chat[name]) for name in ("options", "queue")}
 
     def update_chat(self, chat_id: str, **fields) -> None:
-        if "options" in fields:
-            fields["options"] = json.dumps(fields["options"])
+        for name in fields.keys() & {"options", "queue"}:
+            fields[name] = json.dumps(fields[name])
         assignments = ", ".join(f"{name} = :{name}" for name in fields)
         self._run(
             f"UPDATE chats SET {assignments} WHERE id = :chat_id",

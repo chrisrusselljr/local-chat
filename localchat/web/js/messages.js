@@ -23,6 +23,8 @@ const TOOL_ICONS = {
 export const textOf = (message) =>
   message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n\n");
 
+export const imagesOf = (message) => message.parts.filter((part) => part.type === "image").map(({ id }) => id);
+
 /**
  * Where the answer starts: after the last tool call, past any “I'll look at…”.
  * Ticking off the plan does not count, as that often comes after the answer.

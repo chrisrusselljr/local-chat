@@ -4,7 +4,7 @@ import time
 from localchat.engine import Busy
 from localchat.store import plain_text
 
-from .support import TestCase, call, say, think, tools_in
+from .support import TestCase, call, say, think, tools_in, unfinished
 
 
 class ReplyTest(TestCase):
@@ -50,6 +50,56 @@ class ReplyTest(TestCase):
         self.assertTrue(reply.finished.wait(2))
         self.assertEqual(reply.message["meta"]["status"], "stopped")
         self.assertEqual(engine.store.chat(chat)["title"], "Hi you")
+
+    def queue_up(self, engine, chat, *messages: tuple[str, str]) -> None:
+        for text, when in messages:
+            item = {"id": text, "parts": [{"type": "text", "text": text}]}
+            engine.send(chat, item, when)
+
+    def said(self, engine, chat) -> list[str]:
+        return [plain_text(m["parts"]) for m in engine.store.messages(chat)]
+
+    def settle(self, engine) -> None:
+        for _ in range(500):
+            if not engine.active():
+                return
+            time.sleep(0.01)
+        self.fail("Still replying.")
+
+    def test_the_queue_is_answered_in_order_with_nobody_watching(self):
+        engine, chat = self.engine(say("1"), say("2"), say("3"))
+        engine.model.hold = threading.Event()
+        self.queue_up(engine, chat, ("A", ""), ("B", "next"), ("C", "next"))
+        self.assertRaises(Busy, self.queue_up, engine, chat, ("D", ""))
+        engine.model.hold.set()
+        self.settle(engine)
+        self.assertEqual(self.said(engine, chat), ["A", "1", "B", "2", "C", "3"])
+
+    def test_going_first_cuts_the_reply_short_but_keeps_it(self):
+        engine, chat = self.engine(unfinished("Half"), say("2"), say("3"))
+        self.queue_up(engine, chat, ("A", ""))
+        while self.said(engine, chat) and not engine.reply(chat).parts:
+            time.sleep(0.01)
+        self.queue_up(engine, chat, ("B", "next"), ("C", "first"))
+        self.settle(engine)
+        self.assertEqual(self.said(engine, chat), ["A", "Half", "C", "2", "B", "3"])
+
+    def test_a_stop_or_an_error_leaves_the_queue_waiting(self):
+        engine, chat = self.engine(unfinished("Half"))
+        self.queue_up(engine, chat, ("A", ""), ("B", "next"))
+        engine.stop(chat)
+        self.settle(engine)
+        self.assertEqual([i["id"] for i in engine.store.chat(chat)["queue"]], ["B"])
+        self.assertEqual(engine.unqueue(chat, "B")["id"], "B")
+        self.assertIsNone(engine.unqueue(chat, "B"))
+
+    def test_quitting_does_not_start_on_the_queue(self):
+        engine, chat = self.engine(unfinished("Half"))
+        self.queue_up(engine, chat, ("A", ""), ("B", "first"))
+        engine.stop_all()
+        self.settle(engine)
+        self.assertLessEqual(len(self.said(engine, chat)), 4)
+        self.assertEqual(engine.active(), {})
 
     def test_a_model_problem_is_reported_in_the_chat(self):
         engine, chat = self.engine()

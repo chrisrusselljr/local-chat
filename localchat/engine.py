@@ -65,7 +65,8 @@ class Engine:
         self._tidying = Cancel()
         self._tidy_lock = threading.Lock()
         self._replies: dict[str, Reply] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._closing = False
 
     def start(self, chat_id: str) -> Reply:
         """Answer the newest user message in a chat."""
@@ -77,14 +78,59 @@ class Engine:
         threading.Thread(target=self._run, args=(reply,), daemon=True).start()
         return reply
 
+    def send(self, chat_id: str, item: dict, when: str = "") -> dict:
+        """Answer a message. If the chat is still replying, `when` puts it in the
+        queue: “next” at the end, “first” at the front, cutting the reply short."""
+        with self._lock:
+            reply = self._replies.get(chat_id)
+            if not reply:
+                return self._answer(chat_id, item)
+            if not when:
+                raise Busy("This chat is still replying. Stop it first.")
+            waiting = self.store.chat(chat_id)["queue"]
+            waiting = [item, *waiting] if when == "first" else [*waiting, item]
+            self.store.update_chat(chat_id, queue=waiting)
+            if when == "first":
+                reply.give_way()
+            return {"queue": waiting}
+
+    def unqueue(self, chat_id: str, item_id: str) -> dict | None:
+        """Take a message out of the queue, unless its turn has just come."""
+        with self._lock:
+            waiting = self.store.chat(chat_id)["queue"]
+            found = next((item for item in waiting if item["id"] == item_id), None)
+            if found:
+                waiting.remove(found)
+                self.store.update_chat(chat_id, queue=waiting)
+            return found
+
+    def _answer(self, chat_id: str, item: dict) -> dict:
+        if item.get("replace"):
+            self.store.truncate(chat_id, item["replace"])
+        message = self.store.add_message(chat_id, "user", item["parts"])
+        return {"message": message, "reply": self.start(chat_id).message}
+
     def _run(self, reply: Reply) -> None:
+        following = None
         try:
             reply.run()
         finally:
             with self._lock:
                 self._replies.pop(reply.chat_id, None)
-            reply.finish()
-        self._tidy(reply)
+                with contextlib.suppress(NotFound):
+                    following = self._follow_up(reply)
+            reply.finish(following)
+        if not following:
+            self._tidy(reply)
+
+    def _follow_up(self, reply: Reply) -> dict | None:
+        """Start on the queue. After a Stop or an error it waits for you instead."""
+        waiting = self.store.chat(reply.chat_id)["queue"]
+        done = reply.message["meta"].get("status") == "done"
+        if not waiting or self._closing or not (done or reply.gives_way):
+            return None
+        self.store.update_chat(reply.chat_id, queue=waiting[1:])
+        return self._answer(reply.chat_id, waiting[0]) | {"queue": waiting[1:]}
 
     def _tidy(self, reply: Reply) -> None:
         """Shorten a long chat while nobody is waiting. Any new message comes first."""
@@ -127,6 +173,7 @@ class Engine:
 
     def stop_all(self, timeout: float = 5) -> None:
         with self._lock:
+            self._closing = True
             replies = list(self._replies.values())
         for reply in replies:
             reply.stop()
@@ -142,6 +189,7 @@ class Reply:
         self.cancel = Cancel()
         self.finished = threading.Event()
         self.state = "running"
+        self.gives_way = False  # Cut short for the next message in the queue.
         self.message = self.store.add_message(
             chat_id, "assistant", [], {"status": "running"}
         )
@@ -210,7 +258,15 @@ class Reply:
 
     # -- Control -----------------------------------------------------------
 
+    def give_way(self) -> None:
+        self.gives_way = True
+        self._interrupt()
+
     def stop(self) -> None:
+        self.gives_way = False
+        self._interrupt()
+
+    def _interrupt(self) -> None:
         self.cancel.set()
         with self._decision:
             self._decision.notify_all()
@@ -243,11 +299,12 @@ class Reply:
                 self._set_title(_short(self._first_question()))
         self.store.save_message(self.message)
 
-    def finish(self) -> None:
+    def finish(self, following: dict | None = None) -> None:
+        """Tell the viewers, and what the chat went on to answer next."""
         with self._lock:
             self.finished.set()
             self._status = None
-            self._tell({"type": "done", "message": self.message})
+            self._tell({"type": "done", "message": self.message, "next": following})
             self._tell(None)
             self._viewers.clear()
 

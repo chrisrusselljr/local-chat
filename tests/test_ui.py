@@ -10,7 +10,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from .support import call, say, think
+from .support import call, say, think, unfinished
 from .test_server import ServerTestCase
 
 ROOT = Path(__file__).parent.parent
@@ -239,11 +239,61 @@ class InterfaceTest(ServerTestCase):
             send("First");
             await until(() => $("#send[data-stops]"));
             send("Second");
-            equal($(".queued span").textContent, "Next: Second");
+            await until(() => $(".queued span")?.textContent === "Next: Second");
             $("#send").click();
             await settled();
             equal($("#prompt").value, "Second");
             equal($(".outcome").textContent, "Stopped");
+        """
+        )
+
+    def test_a_message_can_jump_the_queue(self):
+        self.model.steps = [
+            unfinished("Half an answer"),
+            unfinished("Urgent answer"),
+            unfinished("Third answer"),
+            say("Second answer"),
+        ]
+        self.check(
+            """
+            const key = (keys) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...keys, bubbles: true }));
+            const queue = () => all(".queued span").map((span) => span.textContent);
+            const answer = (text) => until(() => $(".assistant:last-child .prose")?.textContent.trim() === text, text);
+            send("First");
+            await answer("Half an answer");
+            type("Second"); key();
+            await until(() => queue().length === 1);
+            type("Third"); key();
+            await until(() => queue().length === 2);
+            type("Urgent"); key({ metaKey: true });
+            await answer("Urgent answer");
+            equal(queue(), ["Next: Second", "Then: Third"]);
+            equal($(".prose").textContent.trim(), "Half an answer");
+            all(".queued [title^='Send now']")[1].click();
+            await answer("Third answer");
+            key({ metaKey: true });
+            await answer("Second answer");
+            await settled();
+            equal(all(".user .bubble").map((b) => b.textContent), ["First", "Urgent", "Third", "Second"]);
+            equal(queue(), []);
+        """
+        )
+
+    def test_the_queue_survives_a_refresh(self):
+        self.model.steps = [unfinished("Half")]
+        self.check(
+            """
+            send("First");
+            await until(() => $(".prose"));
+            send("Second");
+            await until(() => $(".queued"));
+            // reload
+            await until(() => $(".queued span")?.textContent === "Next: Second");
+            $(".queued [title^=Don]").click();
+            await until(() => !$(".queued"));
+            // reload
+            await until(() => $(".prose"));
+            equal($(".queued"), null);
         """
         )
 

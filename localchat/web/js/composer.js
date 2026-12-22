@@ -17,7 +17,7 @@ const drafts = {
 };
 
 export class Composer {
-  constructor({ onSend, onStop, onOptions, onError, onEditLast }) {
+  constructor({ onSend, onHurry, onStop, onOptions, onError, onEditLast }) {
     Object.assign(this, { onSend, onStop, onOptions, onError });
     this.images = [];
     this.options = {};
@@ -33,7 +33,9 @@ export class Composer {
     this.prompt.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        if (!this.empty) this.submit();
+        const first = event.metaKey || event.ctrlKey;
+        if (!this.empty) this.submit(first);
+        else if (first) onHurry();
       } else if (event.key === "ArrowUp" && this.empty) {
         event.preventDefault();
         onEditLast();
@@ -121,13 +123,14 @@ export class Composer {
     this.prompt.focus();
   }
 
-  submit() {
+  /** With `first`, it does not wait for the reply in progress. */
+  submit(first = false) {
     if (this.busy && this.empty) return this.onStop();
     if (this.empty || this.uploading) return;
     const message = { text: this.prompt.value.trim(), images: this.images.map(({ id }) => id) };
     if (this.replacing) message.replace = this.replacing;
     this.edit("");
-    this.onSend(message);
+    this.onSend(message, first);
   }
 
   changed() {
@@ -141,7 +144,7 @@ export class Composer {
     const send = $("send");
     const stops = this.busy && this.empty;
     send.disabled = this.empty && !this.busy;
-    send.title = stops ? "Stop (Esc)" : this.busy ? "Send after this reply (↩)" : "Send (↩)";
+    send.title = stops ? "Stop (Esc)" : this.busy ? "Send after this reply (↩), or now (⌘↩)" : "Send (↩)";
     send.toggleAttribute("data-stops", stops);
     dress(send, stops ? "stop" : "arrowUp");
   }

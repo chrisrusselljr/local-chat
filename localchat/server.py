@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import threading
+import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -135,9 +136,12 @@ class App:
         return {}
 
     def send(self, request, chat_id) -> dict:
-        """Add a user message, optionally replacing one and all that followed."""
+        """Add a user message, optionally replacing one and all that followed. With
+        `when`, it may wait for the reply in progress. See `Engine.send`."""
         self.store.chat(chat_id)
-        self._require_idle(chat_id)
+        when = request.body.get("when", "")
+        if when not in ("", "next", "first"):
+            raise BadRequest("A message can go next or first.")
         text = str(request.body.get("text", "")).strip()
         parts = [{"type": "image", "id": i} for i in request.body.get("images", [])]
         for part in parts:
@@ -146,10 +150,20 @@ class App:
             parts.append({"type": "text", "text": text})
         if not parts:
             raise BadRequest("Write a message first.")
+        item = {"id": uuid.uuid4().hex, "parts": parts}
         if replaced := request.body.get("replace"):
-            self.store.truncate(chat_id, int(replaced))
-        message = self.store.add_message(chat_id, "user", parts)
-        return {"message": message, "reply": self.engine.start(chat_id).message}
+            item["replace"] = int(replaced)
+        self.engine.pause_tidying()
+        return self.engine.send(chat_id, item, when)
+
+    def send_first(self, request, chat_id, item_id) -> dict:
+        """A queued message cannot wait: cut the reply short and answer it."""
+        item = self.engine.unqueue(chat_id, item_id)
+        return self.engine.send(chat_id, item, "first") if item else {}
+
+    def unqueue(self, request, chat_id, item_id) -> dict:
+        self.engine.unqueue(chat_id, item_id)
+        return {}
 
     def retry(self, request, chat_id) -> dict:
         self._require_idle(chat_id)
@@ -210,6 +224,8 @@ ROUTES = [
     ("DELETE", r"/api/chats/(\w[\w-]*)", App.delete_chat),
     ("POST", r"/api/chats/(\w[\w-]*)/restore", App.restore_chat),
     ("POST", r"/api/chats/(\w[\w-]*)/messages", App.send),
+    ("POST", r"/api/chats/(\w[\w-]*)/queue/(\w+)/first", App.send_first),
+    ("DELETE", r"/api/chats/(\w[\w-]*)/queue/(\w+)", App.unqueue),
     ("POST", r"/api/chats/(\w[\w-]*)/retry", App.retry),
     ("POST", r"/api/chats/(\w[\w-]*)/stop", App.stop),
     ("POST", r"/api/chats/(\w[\w-]*)/decide", App.decide),
