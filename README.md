@@ -10,7 +10,7 @@ subscription: you download a model once, and it is yours to use.
 
 ![Local Chat plans a bug fix, asks before it edits and runs the tests](docs/images/demo.webp)
 
-*A real task on a small demo project, sped up, with the waits shortened.*
+*A real task on a small demo project. It took 73 seconds, and is replayed here at an even pace.*
 
 | Working on a project | Writing something to paste |
 |---|---|
@@ -50,7 +50,7 @@ wrong. Check facts that matter, and read a command before you approve it.
 - **Your choice of model and effort.** Switch models from the message box. Pick Fast,
   Balanced or Deep.
 - **Claude can call it.** Ask Claude to use your local model, and the exchange shows up
-  in the app. See [Use it from Claude](docs/claude.md).
+  in the app. See [Use it from Claude](docs/use-from-claude.md).
 
 ## Install
 
@@ -98,6 +98,7 @@ For GitHub search, sign in once with `gh auth login`. For better web search, cho
 | ⌘K | Search chats |
 | ⌃⌘S | Show or hide the sidebar |
 | ↩ / ⇧↩ | Send / new line. During a reply, the message waits its turn |
+| ↩ in an empty box | Allow the step it asks about |
 | ⌘↩ | Send now: the reply stops, keeps what it wrote, and yours is answered |
 | ⌘D | Dictate. Right-click the microphone to keep your exact words |
 | ⇧⌘C | Copy the last code block, or the last reply as Markdown |
@@ -122,14 +123,17 @@ switch **Web** off. Commands you approve run as you, without a sandbox.
 | The Mac feels slow | Quit the app or switch to a smaller model. The model also leaves memory after 10 idle minutes |
 | The image button is greyed out | The model needs its `mmproj` file next to it to see images |
 | GitHub search does not work | Run `gh auth login` in Terminal |
-| GitHub asks to wait | It allows 10 code searches a minute. The app waits and tries again by itself |
+| GitHub asks to wait | It allows 10 code searches a minute. The app waits up to a minute and tries again, or tells you how long it takes |
 
 ## Work on it
 
 ```bash
 make dev    # run from source at http://127.0.0.1:8091, with separate data
-make test   # about 10 seconds; no model needed
+make test   # about 20 seconds; no model needed
 ```
+
+Quit the app before `make dev`, as both use the same port for the model, and put a model in
+`~/.local-chat-dev/models`. A link to the app's own folder will do.
 
 `bench/` measures what tests cannot: what a very long chat remembers, how steady the page
 is while text streams in, and whether dictation keeps your meaning. Each file says how to

@@ -6,7 +6,8 @@ Local Chat runs any chat model in GGUF format that your version of llama.cpp sup
 
 1. In the app, click the model's name in the message box, then **Add a model…**.
 2. Download a **Q4** `.gguf` file from one of the links. For a model that sees images,
-   also get the file whose name starts with `mmproj`.
+   also get the file whose name starts with `mmproj`. If a name ends in
+   `-00001-of-00002`, get every part.
 3. Choose **Open models folder**, make a folder there, and put the files in it.
 
 It appears in the menu the next time you open it. One model is in memory at a time, and
