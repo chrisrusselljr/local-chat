@@ -25,7 +25,8 @@ MODEL_ALIAS = "local-qwen"  # Older scripts on this Mac ask for this name.
 # Measured on an M1 Max / 64 GB: 64K tokens costs no swap and decodes at 42 tok/s.
 CONTEXT_TOKENS = 65536
 # Unload the weights after this long without a request; the next one reloads them.
-IDLE_SLEEP_SECONDS = 30 * 60
+IDLE_SLEEP_SECONDS = 10 * 60  # Then the model leaves memory until you type.
+CHAT_CACHE_MIB = 3072  # Chats kept ready to continue. A long one takes 1 to 1.7 GB.
 
 
 def prepare() -> None:

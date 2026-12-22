@@ -106,7 +106,7 @@ class App:
         }
 
     def read_ahead(self, request, chat_id) -> dict:
-        self.engine.read_ahead(chat_id)
+        self.engine.read_ahead(chat_id, request.body.get("typing") is True)
         return {}
 
     def update_chat(self, request, chat_id) -> dict:

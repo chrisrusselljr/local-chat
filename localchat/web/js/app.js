@@ -69,6 +69,13 @@ const handlers = {
   }),
 };
 
+/** The model leaves memory when idle. The first words you type bring it back. */
+let lastTyped = 0;
+$("prompt").addEventListener("input", () => {
+  if (chat && !live && Date.now() - lastTyped > 60_000) api.readAhead(chat.id, true).catch(() => {});
+  lastTyped = Date.now();
+});
+
 // -- Opening chats ----------------------------------------------------------
 
 /** With `found`, a search result, go to the words in it. */

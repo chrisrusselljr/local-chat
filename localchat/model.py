@@ -122,6 +122,13 @@ class Model:
             "vision": self.vision,
         }
 
+    def asleep(self) -> bool:
+        """Out of memory until the next request. Asking does not wake it."""
+        try:
+            return self._request("GET", "/props", timeout=5).get("is_sleeping", False)
+        except (ModelError, OSError, http.client.HTTPException, ValueError):
+            return False
+
     def _bring_up(self) -> None:
         try:
             self._key = _api_key()
@@ -158,6 +165,7 @@ class Model:
             *("--ctx-size", str(config.CONTEXT_TOKENS), "--parallel", "1"),
             *("--n-gpu-layers", "99", "--jinja"),
             *("--sleep-idle-seconds", str(config.IDLE_SLEEP_SECONDS)),
+            *("--cache-ram", str(config.CHAT_CACHE_MIB)),
         ]
         with config.MODEL_LOG.open("wb") as log:
             self._process = subprocess.Popen(

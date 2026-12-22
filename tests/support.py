@@ -80,10 +80,14 @@ class FakeModel:
         self.hold: threading.Event | None = None  # Pauses each reply when set.
         self.error = ""
         self.warmed_up = 0
+        self.sleeping = False
 
     def status(self) -> dict:
         state = "error" if self.error else "ready"
         return {"state": state, "detail": self.error, "name": self.name}
+
+    def asleep(self) -> bool:
+        return self.sleeping
 
     def stream(self, request: dict, cancel):
         self.requests.append(json.loads(json.dumps(request)))

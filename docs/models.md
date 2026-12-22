@@ -10,7 +10,7 @@ Local Chat runs any chat model in GGUF format that your version of llama.cpp sup
 3. Choose **Open models folder**, make a folder there, and put the files in it.
 
 It appears in the menu the next time you open it. Switching takes from a few seconds to
-about 15, and one model is in memory at a time. After 30 idle minutes its memory is freed.
+about 15, and one model is in memory at a time. After 10 idle minutes its memory is freed, and it returns when you start typing.
 
 ## Which one
 

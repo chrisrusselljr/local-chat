@@ -149,10 +149,14 @@ class Engine:
         if reply.message["meta"].get("status") == "done":
             self._in_the_background(reply.chat_id, reply.history.tidy)
 
-    def read_ahead(self, chat_id: str) -> None:
+    def read_ahead(self, chat_id: str, typing: bool = False) -> None:
         """You opened this chat: have the model read it before you write. After a
-        restart, 20,000 tokens would keep you waiting for a minute."""
-        if chat_id != self._loaded and self.store.messages(chat_id):
+        restart, 20,000 tokens would keep you waiting for a minute. A sleeping model
+        stays asleep until you are typing."""
+        asleep = self.model.asleep()
+        if asleep and not typing:
+            return
+        if (asleep or chat_id != self._loaded) and self.store.messages(chat_id):
             work = self.prepare(chat_id).history.load
             threading.Thread(
                 target=self._in_the_background, args=(chat_id, work), daemon=True

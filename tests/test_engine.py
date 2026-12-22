@@ -124,10 +124,18 @@ class ReplyTest(TestCase):
             engine.read_ahead(chat)
             time.sleep(0.1)
         self.assertEqual(engine.model.warmed_up, 1)
+        engine.model.sleeping = True
+        engine.read_ahead(chat)
+        time.sleep(0.05)
+        self.assertEqual(engine.model.warmed_up, 1)
+        engine.read_ahead(chat, typing=True)
+        time.sleep(0.1)
+        self.assertEqual(engine.model.warmed_up, 2)
+        engine.model.sleeping = False
         other = engine.store.create_chat()["id"]
         engine.read_ahead(other)  # Nothing in it yet.
         time.sleep(0.05)
-        self.assertEqual(engine.model.warmed_up, 1)
+        self.assertEqual(engine.model.warmed_up, 2)
 
     def test_rewording_does_not_wait_for_another_reply(self):
         engine, chat = self.engine(unfinished("Half"))
