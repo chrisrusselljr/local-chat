@@ -1,0 +1,505 @@
+"""Runs replies: generate, use tools, repeat, and tell every viewer about it.
+
+A `Reply` lives on its own thread, not on an HTTP request. Switching chats,
+reloading the window or losing the connection never interrupts it; a viewer that
+comes back gets a snapshot, then live events.
+
+Events:
+    snapshot  {message, title}   everything so far
+    status    {text, progress}   what is happening before words appear
+    part      {index, part}      a part was added or changed
+    delta     {index, text}      more text for a part
+    output    {index, text}      more live output from a running command
+    plan      {plan}             the checklist changed: [{text, done}]
+    title     {title}            the chat was named
+    done      {message}          finished, stopped, or failed (see meta)
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import queue
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+from .history import History
+from .model import Cancel, Cancelled, Model, ModelError
+from .store import UNTITLED, NotFound, Store, close_open_tools, plain_text
+from .tools import Action, Context, ToolError, available, plan
+
+# Said while the model is still writing a tool call, which can take a while.
+PREPARING = {
+    "edit_file": "Writing the change",
+    "write_file": "Writing the file",
+    "run_command": "Preparing a command",
+    "make_plan": "Planning",
+}
+MAX_STEPS = 50
+LIVE_OUTPUT_CHARS = 20_000
+SAMPLING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0}
+# Reasoning level, and a limit in tokens because small models can think in circles.
+EFFORT = {"off": ("none", 0), "brief": ("low", 1000), "deep": ("high", 6000)}
+OUT_OF_THOUGHTS = "\n\nThat is enough thinking. I will answer now.\n"
+THINKING_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0}
+
+
+class Busy(Exception):
+    pass
+
+
+class Engine:
+    """Owns the replies in progress. The model has one slot, so they take turns."""
+
+    def __init__(self, store: Store, model: Model) -> None:
+        self.store, self.model = store, model
+        self.turn = threading.Lock()
+        self._tidying = Cancel()
+        self._tidy_lock = threading.Lock()
+        self._replies: dict[str, Reply] = {}
+        self._lock = threading.Lock()
+
+    def start(self, chat_id: str) -> Reply:
+        """Answer the newest user message in a chat."""
+        with self._lock:
+            if chat_id in self._replies:
+                raise Busy("This chat is still replying. Stop it first.")
+            reply = Reply(self, chat_id)
+            self._replies[chat_id] = reply
+        threading.Thread(target=self._run, args=(reply,), daemon=True).start()
+        return reply
+
+    def _run(self, reply: Reply) -> None:
+        try:
+            reply.run()
+        finally:
+            with self._lock:
+                self._replies.pop(reply.chat_id, None)
+            reply.finish()
+        self._tidy(reply)
+
+    def _tidy(self, reply: Reply) -> None:
+        """Shorten a long chat while nobody is waiting. Any new message comes first."""
+        if reply.message["meta"].get("status") != "done" or not self.turn.acquire(
+            blocking=False
+        ):
+            return
+        try:
+            with self._tidy_lock:
+                self._tidying = Cancel()
+                messages = self.store.messages(reply.chat_id)
+                reply.history.tidy(messages, self._tidying)
+        except (Cancelled, ModelError, NotFound):
+            pass  # It is done when the space is needed instead.
+        finally:
+            self.turn.release()
+
+    def take_turn(self, timeout: float) -> bool:
+        self._tidying.set()
+        return self.turn.acquire(timeout=timeout)
+
+    def pause_tidying(self) -> None:
+        """Return once nothing is being shortened, so messages can be replaced."""
+        self._tidying.set()
+        with self._tidy_lock:
+            pass
+
+    def reply(self, chat_id: str) -> Reply | None:
+        with self._lock:
+            return self._replies.get(chat_id)
+
+    def active(self) -> dict[str, str]:
+        """Chat ids that are replying: “running”, or “waiting” for an answer."""
+        with self._lock:
+            return {chat_id: reply.state for chat_id, reply in self._replies.items()}
+
+    def stop(self, chat_id: str) -> None:
+        if reply := self.reply(chat_id):
+            reply.stop()
+
+    def stop_all(self, timeout: float = 5) -> None:
+        with self._lock:
+            replies = list(self._replies.values())
+        for reply in replies:
+            reply.stop()
+        for reply in replies:
+            reply.finished.wait(timeout)
+        self.pause_tidying()
+
+
+class Reply:
+    def __init__(self, engine: Engine, chat_id: str) -> None:
+        self.engine, self.chat_id = engine, chat_id
+        self.store, self.model = engine.store, engine.model
+        self.cancel = Cancel()
+        self.finished = threading.Event()
+        self.state = "running"
+        self.message = self.store.add_message(
+            chat_id, "assistant", [], {"status": "running"}
+        )
+        self.parts: list[dict] = self.message["parts"]
+        self.history: History | None = None
+        self._title = self.store.chat(chat_id)["title"]
+        self._status: dict | None = None
+        self._viewers: list[queue.SimpleQueue] = []
+        self._lock = threading.Lock()
+        self._decision = threading.Condition()
+        self._decisions: dict[str, bool] = {}
+        self._started = time.monotonic()
+        self._stats = {"tokens": 0, "seconds": 0.0}
+        self._plan: list[dict] = []
+        self._already_read: set[tuple[str, str]] = set()
+
+    # -- Viewers -----------------------------------------------------------
+
+    def watch(self) -> queue.SimpleQueue:
+        """Events from here on, starting with everything so far."""
+        viewer: queue.SimpleQueue = queue.SimpleQueue()
+        with self._lock:
+            message = json.loads(json.dumps(self.message))
+            viewer.put({"type": "snapshot", "message": message, "title": self._title})
+            if self._status:
+                viewer.put(self._status)
+            if self.finished.is_set():
+                viewer.put(None)
+            else:
+                self._viewers.append(viewer)
+        return viewer
+
+    def _tell(self, event: dict | None) -> None:
+        for viewer in self._viewers:
+            viewer.put(event)
+
+    def _say(self, text: str, progress: float | None = None) -> None:
+        with self._lock:
+            self._status = {"type": "status", "text": text, "progress": progress}
+            self._tell(self._status)
+
+    def _add(self, part: dict) -> dict:
+        with self._lock:
+            self._status = None
+            self.parts.append(part)
+            self._tell({"type": "part", "index": len(self.parts) - 1, "part": {**part}})
+        return part
+
+    def _change(self, part: dict, **changes) -> None:
+        with self._lock:
+            part.update(changes)
+            self._tell({"type": "part", "index": self._index(part), "part": {**part}})
+
+    def _append(self, part: dict, text: str) -> None:
+        with self._lock:
+            part["text"] += text
+            self._tell({"type": "delta", "index": self._index(part), "text": text})
+
+    def _append_output(self, part: dict, text: str) -> None:
+        with self._lock:
+            part["result"] = (part.get("result", "") + text)[-LIVE_OUTPUT_CHARS:]
+            self._tell({"type": "output", "index": self._index(part), "text": text})
+
+    def _index(self, part: dict) -> int:
+        return next(i for i, p in enumerate(self.parts) if p is part)
+
+    # -- Control -----------------------------------------------------------
+
+    def stop(self) -> None:
+        self.cancel.set()
+        with self._decision:
+            self._decision.notify_all()
+
+    def decide(self, call_id: str, allow: bool) -> None:
+        with self._decision:
+            self._decisions[call_id] = allow
+            self._decision.notify_all()
+
+    # -- The turn ----------------------------------------------------------
+
+    def run(self) -> None:
+        meta = self.message["meta"]
+        try:
+            meta["finish"] = self._converse()
+            meta["status"] = "done"
+        except Cancelled:
+            meta["status"] = "stopped"
+        except ModelError as error:
+            meta.update(status="error", error=str(error))
+        except Exception as error:  # A bug must not leave the chat stuck.
+            meta.update(status="error", error=f"Something went wrong: {error}")
+        if self._stats["tokens"]:
+            meta["speed"] = round(self._stats["tokens"] / self._stats["seconds"], 1)
+        meta["seconds"] = round(time.monotonic() - self._started, 1)
+        with self._lock:
+            close_open_tools(self.parts)
+        with contextlib.suppress(NotFound):  # The chat may just have been deleted.
+            if self.store.chat(self.chat_id)["title"] == UNTITLED:
+                self._set_title(_short(self._first_question()))
+        self.store.save_message(self.message)
+
+    def finish(self) -> None:
+        with self._lock:
+            self.finished.set()
+            self._status = None
+            self._tell({"type": "done", "message": self.message})
+            self._tell(None)
+            self._viewers.clear()
+
+    @contextlib.contextmanager
+    def _model_turn(self) -> Iterator[None]:
+        """Hold the model for one step. Tools run, and wait for you, without it."""
+        waited = False
+        while not self.engine.take_turn(timeout=0.2):
+            self.cancel.check()
+            if not waited:
+                self._say("Waiting for another chat to finish")
+                waited = True
+        try:
+            while (status := self.model.status())["state"] == "starting":
+                self.cancel.check()
+                self._say("Loading the model")
+                time.sleep(0.2)
+            if status["state"] != "ready":
+                raise ModelError(status["detail"])
+            yield
+        finally:
+            self.engine.turn.release()
+
+    def _converse(self) -> str:
+        options = self.store.chat(self.chat_id)["options"]
+        folder = Path(options["folder"]) if options.get("folder") else None
+        if folder and not folder.is_dir():
+            raise ModelError(f"The folder {folder} is gone. Choose another one.")
+        tools = available(folder=folder, web=bool(options.get("web")))
+        schemas = [tool.schema() for tool in tools.values()]
+        self.history = History(self.store, self.model, self.chat_id, schemas)
+        messages = self.store.messages(self.chat_id)[:-1] + [self.message]
+        effort, thinking = EFFORT[options.get("thinking", "off")]
+        for _ in range(MAX_STEPS):
+            with self._model_turn():
+                self._say("Thinking" if thinking else "Reading")
+                request = self.history.request(messages, self.cancel, self._say)
+                request["reasoning_effort"] = effort
+                request["reasoning_budget_tokens"] = thinking
+                request["reasoning_budget_message"] = OUT_OF_THOUGHTS
+                if self.model.name.startswith("Qwen"):  # Others bring their own.
+                    request.update(THINKING_SAMPLING if thinking else SAMPLING)
+                finish, calls = self._generate(request)
+                self._name_chat()
+            if (
+                self.history.trimmed
+            ):  # Something it read may be gone; let it look again.
+                self._already_read.clear()
+            for call in calls:
+                self._use_tool(tools, folder, call, messages)
+                self.store.save_message(self.message)
+            if not calls:
+                return finish
+        return "steps"
+
+    def _generate(self, request: dict) -> tuple[str, list[dict]]:
+        """Stream one model step into parts. Returns why it ended, and tool calls."""
+        part, calls, finish = None, {}, "stop"
+        part_started = time.monotonic()
+
+        def close_part():
+            if part and part["type"] == "thinking":
+                seconds = round(time.monotonic() - part_started, 1)
+                self._change(part, seconds=seconds)
+
+        for chunk in self.model.stream(request, self.cancel):
+            self._report_progress(chunk)
+            if timings := chunk.get("timings"):
+                self._stats["tokens"] += timings["predicted_n"]
+                self._stats["seconds"] += timings["predicted_ms"] / 1000
+                self.message["meta"]["context"] = (
+                    timings["cache_n"] + timings["prompt_n"] + timings["predicted_n"]
+                )
+            for choice in chunk.get("choices", []):
+                delta = choice["delta"]
+                finish = choice.get("finish_reason") or finish
+                for kind, key in (
+                    ("thinking", "reasoning_content"),
+                    ("text", "content"),
+                ):
+                    if not (text := delta.get(key)):
+                        continue
+                    if part is None or part["type"] != kind:
+                        text = text.lstrip()
+                        if not text:
+                            continue
+                        close_part()
+                        part = self._add({"type": kind, "text": ""})
+                        part_started = time.monotonic()
+                    self._append(part, text)
+                for piece in delta.get("tool_calls") or []:
+                    if piece["index"] not in calls:
+                        close_part()
+                        part = None
+                        calls[piece["index"]] = {"id": "", "name": "", "args": ""}
+                        name = piece.get("function", {}).get("name")
+                        self._say(PREPARING.get(name, "Looking things up"))
+                    call, function = calls[piece["index"]], piece.get("function", {})
+                    call["id"] += piece.get("id") or ""
+                    call["name"] += function.get("name") or ""
+                    call["args"] += function.get("arguments") or ""
+        close_part()
+        ordered = [calls[index] for index in sorted(calls)]
+        for position, call in enumerate(ordered):
+            call["step"] = position == 0
+        return finish, ordered
+
+    def _report_progress(self, chunk: dict) -> None:
+        """Show reading progress, but only for prompts long enough to notice."""
+        if progress := chunk.get("prompt_progress"):
+            unread = progress["total"] - progress["cache"]
+            if unread > 2000:
+                done = (progress["processed"] - progress["cache"]) / unread
+                self._say("Reading the conversation", round(done, 3))
+
+    # -- Tools -------------------------------------------------------------
+
+    def _use_tool(
+        self, tools: dict, folder: Path | None, call: dict, messages: list
+    ) -> None:
+        self.cancel.check()
+        part = self._add(
+            {
+                **call,
+                "type": "tool",
+                "title": call["name"].replace("_", " ").capitalize(),
+                "status": "running",
+                "result": "",
+            }
+        )
+        context = Context(
+            folder,
+            self.cancel,
+            on_output=lambda text: self._append_output(part, text),
+            plan=self._plan,
+            seen=_known_text(messages),
+        )
+        started = time.monotonic()
+        try:
+            action = self._prepare(tools, context, call)
+            self._change(part, title=action.title, detail=action.detail)
+            if action.needs_approval and not self._approved(part):
+                self._change(
+                    part, status="denied", result="The user chose not to allow this."
+                )
+                return
+            self._refuse_repeat(call, changes_things=action.needs_approval)
+            started = time.monotonic()
+            self._change(part, status="running")
+            changes = {"status": "done", "result": action.run()}
+            if call["name"] in plan.NAMES:
+                self._show_plan()
+        except ToolError as error:
+            changes = {"status": "error", "result": str(error)}
+        except OSError as error:
+            changes = {"status": "error", "result": f"{error.strerror or error}."}
+        seconds = round(time.monotonic() - started, 1)
+        self._change(part, seconds=seconds, **changes)
+
+    @staticmethod
+    def _prepare(tools: dict, context: Context, call: dict) -> Action:
+        if call["name"] not in tools:
+            raise ToolError(f"There is no tool called {call['name']}.")
+        try:
+            args = json.loads(call["args"] or "{}")
+        except ValueError:
+            args = None
+        if not isinstance(args, dict):
+            raise ToolError("The arguments were not valid JSON. Try again.")
+        return tools[call["name"]].action(context, args)
+
+    def _refuse_repeat(self, call: dict, changes_things: bool) -> None:
+        """Small models can loop on the same look-up. Answer that instantly."""
+        key = (call["name"], call["args"])
+        if changes_things:
+            self._already_read.clear()
+        elif call["name"] in plan.NAMES:
+            pass
+        elif key in self._already_read:
+            raise ToolError(
+                "You already did exactly this and nothing has changed since. Use the "
+                "earlier result, try something different, or answer now."
+            )
+        else:
+            self._already_read.add(key)
+
+    def _show_plan(self) -> None:
+        with self._lock:
+            self.message["meta"]["plan"] = [dict(step) for step in self._plan]
+            self._tell({"type": "plan", "plan": self.message["meta"]["plan"]})
+
+    def _approved(self, part: dict) -> bool:
+        if self.store.chat(self.chat_id)["options"].get("auto"):
+            return True
+        self.state = "waiting"
+        self._change(part, status="waiting")
+        self.store.save_message(self.message)
+        try:
+            with self._decision:
+                self._decision.wait_for(
+                    lambda: self.cancel or part["id"] in self._decisions
+                )
+            self.cancel.check()
+            return self._decisions[part["id"]]
+        finally:
+            self.state = "running"
+
+    # -- Naming ------------------------------------------------------------
+
+    def _first_question(self) -> str:
+        return plain_text(self.store.messages(self.chat_id)[0]["parts"]) or "Image"
+
+    def _name_chat(self) -> None:
+        """Title a new chat after its first step, so long jobs are named early."""
+        if self.store.chat(self.chat_id)["title"] != UNTITLED:
+            return
+        question = self._first_question()
+        try:
+            title = self.model.complete(
+                {
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": "Write a title of 2 to 5 words for a chat that "
+                            "starts with the message below. Sentence case, no quotes, "
+                            f"no full stop. Reply with the title only.\n\n{question[:2000]}",
+                        }
+                    ],
+                    "max_tokens": 24,
+                    "temperature": 0.2,
+                    "reasoning_effort": "none",
+                },
+                self.cancel,
+            )
+        except ModelError:
+            title = ""
+        title = title.splitlines()[0].strip(" \"'.“”*#")[:60] if title else ""
+        self._set_title(title or _short(question))
+
+    def _set_title(self, title: str) -> None:
+        self.store.update_chat(self.chat_id, title=title)
+        with self._lock:
+            self._title = title
+            self._tell({"type": "title", "title": title})
+
+
+def _short(text: str, limit: int = 48) -> str:
+    """The first words of a message, to stand in for a title."""
+    line = " ".join(text.split())
+    return line if len(line) <= limit else line[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def _known_text(messages: list) -> str:
+    """What the user wrote and what tools returned; not the model's own words."""
+    return "\n".join(
+        part.get("result", "") if part["type"] == "tool" else part["text"]
+        for message in messages
+        for part in message["parts"]
+        if part["type"] == "tool"
+        or (part["type"] == "text" and message["role"] == "user")
+    )
