@@ -8,7 +8,8 @@ Local Chat.app ── starts ──> python3 -m localchat ── starts ──> 
 Claude ── local-chat-mcp ────────────┘
 ```
 
-Each part stops when the one that started it quits, so nothing is left running.
+The app contains its own Python and llama.cpp (`macos/helpers.sh`), so there is nothing
+else to install. If Homebrew has a newer llama.cpp, that one is used. Each part stops when the one that started it quits, so nothing is left running.
 
 | Path | What it does |
 |---|---|
@@ -19,6 +20,8 @@ Each part stops when the one that started it quits, so nothing is left running.
 | `localchat/history.py` | Fits a conversation into the model's context |
 | `localchat/model.py` | Starts llama-server and talks to it |
 | `localchat/library.py` | Which models are installed, and which is chosen |
+| `localchat/downloads.py` | What suits this Mac, and getting it from Hugging Face |
+| `localchat/speed.py` | How fast a model will be on this Mac |
 | `localchat/store.py` | Chats in one SQLite file |
 | `localchat/dictation.py` | Rewords dictated speech into a clear message |
 | `localchat/tools/` | Files, commands, web, GitHub, checklist |
@@ -49,7 +52,8 @@ prompt to stay identical. That shapes the whole of `history.py`:
 - The summary is requested at the end of the conversation that is already cached.
 - It happens between messages, once a chat fills about two-thirds of the context, and the
   shorter chat is loaded in advance. A new message always interrupts it.
-- An opened chat is read ahead, so the first message after a restart does not wait for it.
+- An opened chat is read ahead, so the first message after a restart does not wait for it. For
+  a new chat the model reads the instructions, which takes 5 seconds off the first answer.
 - Side questions, such as the summary or rewording what you dictated, are also asked at
   the end of the cached chat.
 

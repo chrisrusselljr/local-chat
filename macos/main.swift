@@ -48,6 +48,8 @@ final class Backend {
     }
 
     private static func findPython() throws -> URL {
+        let own = Bundle.main.resourcePath! + "/runtime/python/bin/python3"
+        if FileManager.default.isExecutableFile(atPath: own) { return URL(fileURLWithPath: own) }
         let folders = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
         for path in folders.map({ $0 + "/python3" }) where isRecent(path) {
             return URL(fileURLWithPath: path)
@@ -200,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("About Local Chat", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
             item("Web Search Key…", #selector(addSearchKey)),
+            item("Open Source Licences", #selector(showLicences)),
             .separator(),
             item("Hide Local Chat", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -253,6 +256,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func resetZoom() { web.pageZoom = 1 }
     @objc private func zoomIn() { web.pageZoom = min(2, web.pageZoom + 0.1) }
     @objc private func zoomOut() { web.pageZoom = max(0.7, web.pageZoom - 0.1) }
+    @objc private func showLicences() {
+        NSWorkspace.shared.open(Bundle.main.resourceURL!.appendingPathComponent("Licences"))
+    }
     @objc private func showData() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         NSWorkspace.shared.open(support.appendingPathComponent("Local Chat"))

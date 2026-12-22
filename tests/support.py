@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from localchat import config
+from localchat import config, hardware, library
 from localchat.engine import Engine
 from localchat.store import Store
 
@@ -82,14 +82,19 @@ class FakeModel:
         self.error = ""
         self.warmed_up = 0
         self.sleeping = False
+        self.small = False
+        self.missing = False  # No model yet, until one lands in the folder.
 
     def status(self) -> dict:
-        state = "error" if self.error else "ready"
+        if self.missing and library.installed():
+            self.missing = False
+        state = "missing" if self.missing else "error" if self.error else "ready"
         return {
             "state": state,
             "detail": self.error,
             "name": self.name,
             "vision": self.vision,
+            "small": self.small,
         }
 
     def asleep(self) -> bool:
@@ -139,6 +144,7 @@ class TestCase(unittest.TestCase):
             "API_KEY": "api-key",
             "ADDRESS": "address",
             "MODEL_LOG": "model.log",
+            "DOWNLOAD": "download.json",
         }
         for name, place in places.items():
             patcher = patch.object(config, name, self.home / place)
@@ -146,6 +152,12 @@ class TestCase(unittest.TestCase):
             self.addCleanup(patcher.stop)
         for folder in (config.MODELS, config.IMAGES, config.BACKUPS):
             folder.mkdir()
+        fine = hardware.Check()  # A Mac that can run models, whatever this one is.
+        fine._started = True
+        fine._done.set()
+        patcher = patch.object(hardware, "check", fine)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def engine(self, *steps, **options) -> tuple[Engine, str]:
         """An engine whose model follows `steps`, and a chat with `options`."""

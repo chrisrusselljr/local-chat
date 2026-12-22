@@ -6,7 +6,6 @@ import http.client
 import json
 import os
 import secrets
-import shutil
 import signal
 import socket
 import subprocess
@@ -15,13 +14,14 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from . import config, library
+from . import config, hardware, library
 
 
 class ModelError(Exception):
     """A model problem, worded for the person using the app."""
 
 
+SMALL = 6e9  # Bytes. Models under this think in circles, so chats start on Fast.
 SHORT_THOUGHT = 100  # In tokens.
 THOUGHT_ROOM = 150  # What to add to `max_tokens` for it, and the words that end it.
 
@@ -89,6 +89,7 @@ class Model:
         self.context = config.CONTEXT_TOKENS
         self.name = "Local model"
         self.vision = False
+        self.small = False
         self._state = "starting"
         self._detail = ""
         self._lock = threading.Lock()
@@ -145,6 +146,7 @@ class Model:
             "name": self.name,
             "context": self.context,
             "vision": self.vision,
+            "small": self.small,
         }
 
     def asleep(self) -> bool:
@@ -170,14 +172,14 @@ class Model:
             self._state, self._detail = "error", f"The model did not start: {error}"
 
     def _launch(self) -> None:
-        binary = shutil.which("llama-server", path=_search_path())
+        weights = library.chosen()
+        if not weights:
+            raise _Missing("There is no model yet.")
+        binary = hardware.find_server()
         if not binary:
             raise ModelError(
                 "llama-server is not installed. Run “brew install llama.cpp”, then retry."
             )
-        weights = library.chosen()
-        if not weights:
-            raise _Missing("There is no model yet.")
         self.name = weights.name
         command = [binary, "--model", str(weights.path)]
         if weights.projector:
@@ -188,9 +190,10 @@ class Model:
             *("--host", "127.0.0.1", "--port", str(config.MODEL_PORT)),
             *("--api-key-file", str(config.API_KEY), "--cors-origins", "localhost"),
             *("--ctx-size", str(config.CONTEXT_TOKENS), "--parallel", "1"),
+            *("--ubatch-size", str(config.SETTINGS.step)),
             *("--n-gpu-layers", "99", "--jinja"),
             *("--sleep-idle-seconds", str(config.IDLE_SLEEP_SECONDS)),
-            *("--cache-ram", str(config.CHAT_CACHE_MIB)),
+            *("--cache-ram", str(config.SETTINGS.cache_mib)),
         ]
         with config.MODEL_LOG.open("wb") as log:
             self._process = subprocess.Popen(
@@ -236,7 +239,9 @@ class Model:
         properties = self._request("GET", "/props", timeout=10)
         self.context = properties["default_generation_settings"]["n_ctx"]
         self.vision = bool(properties.get("modalities", {}).get("vision"))
-        self.name = library.display_name(Path(properties["model_path"]))
+        path = Path(properties["model_path"])
+        self.name = library.display_name(path)
+        self.small = path.exists() and path.stat().st_size < SMALL
 
     # -- Requests ----------------------------------------------------------
 
@@ -358,10 +363,6 @@ def _api_key() -> str:
     return config.API_KEY.read_text().strip()
 
 
-def _search_path() -> str:
-    return f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
-
-
 def _explain_exit(code: int | None) -> str:
     try:
         tail = config.MODEL_LOG.read_text(errors="replace")[-6000:].lower()
@@ -372,7 +373,7 @@ def _explain_exit(code: int | None) -> str:
             f"Port {config.MODEL_PORT} is in use. Quit the other program, then retry."
         )
     if "insufficient memory" in tail or "failed to allocate" in tail:
-        return "Not enough free memory for the model. Close some apps, then retry."
+        return "Not enough free memory for this model. Close some apps, then retry, or add a smaller one."
     if code is not None and code < 0:
         return f"The model was stopped ({signal.Signals(-code).name})."
     return "The model stopped unexpectedly. Retry, or check model.log for details."

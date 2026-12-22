@@ -7,15 +7,23 @@ the address. When the app goes away, stdin closes and everything here stops.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import signal
 import sys
 import threading
 
-from . import config
+from . import config, hardware
+from .downloads import DownloadError
 from .model import Model
 from .server import App, serve
 from .store import Store
+
+
+def continue_download(app: App) -> None:
+    """Quitting interrupted it. When it cannot continue, the button says why."""
+    with contextlib.suppress(DownloadError):
+        app.downloads.resume()
 
 
 def main() -> None:
@@ -27,6 +35,7 @@ def main() -> None:
     options = parser.parse_args()
 
     config.prepare()
+    hardware.check.start()
     store = Store(config.DATABASE)
     in_use = store.purge()
     for image in config.IMAGES.iterdir():
@@ -42,6 +51,8 @@ def main() -> None:
     config.ADDRESS.write_text(address)
     print(json.dumps({"url": address}), flush=True)
 
+    threading.Thread(target=continue_download, args=(app,), daemon=True).start()
+
     done = threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(number, lambda *_: done.set())
@@ -51,6 +62,7 @@ def main() -> None:
         ).start()
     done.wait()
     app.engine.stop_all()
+    app.downloads.pause(wait=2)  # A daemon thread; what it saved is kept.
     model.stop()
     store.close()
 

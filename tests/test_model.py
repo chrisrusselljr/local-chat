@@ -108,7 +108,6 @@ class FirstLaunchTest(TestCase):
         with (
             patch.object(model, "_reachable", return_value=False),
             patch.object(model, "restart") as restart,
-            patch.object(model_module.shutil, "which", return_value="/bin/true"),
         ):
             model._bring_up()
             self.assertEqual(model.status()["state"], "missing")

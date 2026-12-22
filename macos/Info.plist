@@ -11,6 +11,11 @@
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersionByArchitecture</key>
+  <dict>
+    <key>arm64</key> <string>13.0</string>
+    <key>x86_64</key> <string>10.15</string>
+  </dict>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>LSMultipleInstancesProhibited</key><true/>
   <key>NSMicrophoneUsageDescription</key>

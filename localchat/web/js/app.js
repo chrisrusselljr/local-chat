@@ -7,12 +7,14 @@ import { $, dress, el, icon } from "./dom.js";
 import { ask, isMenuOpen, openMenu, tell } from "./menu.js";
 import { AssistantMessage, imagesOf, textOf, userMessage } from "./messages.js";
 import { mark, unmark } from "./find.js";
+import { ModelPicker } from "./models.js";
 import { getAttention, saveFile } from "./native.js";
 import { Follower, places } from "./scroll.js";
 import { Sidebar } from "./sidebar.js";
 
 const PAGE = 40; // Messages drawn at once; earlier ones load as you scroll up.
 const NEW = "new";
+const SLOW = 5; // Tokens a second. Slower than most people read.
 const READ_AHEAD_AFTER = 700; // ms in a chat before the model reads it: not while you browse.
 const narrow = matchMedia("(max-width: 720px)");
 
@@ -22,9 +24,12 @@ let stopWatching = () => {};
 let firstShown = 0;
 let readAhead;
 let model = { state: "starting" };
+let hasSearchKey = true; // Until told otherwise.
+let problem = ""; // Why models cannot run on this Mac.
+let download = null; // The model being downloaded, if any.
 
 const remembered = {
-  get: () => ({ web: true, thinking: "brief", ...JSON.parse(localStorage.getItem("options") ?? "{}") }),
+  get: () => ({ web: true, thinking: model.small ? "off" : "brief", ...JSON.parse(localStorage.getItem("options") ?? "{}") }),
   // Permission to act without asking is never carried over to a new chat.
   set: ({ auto, ...options }) => localStorage.setItem("options", JSON.stringify(options)),
 };
@@ -74,7 +79,7 @@ const handlers = {
 /** The model leaves memory when idle. The first words you type bring it back. */
 let lastTyped = 0;
 $("prompt").addEventListener("input", () => {
-  if (chat && !live && Date.now() - lastTyped > 60_000) api.readAhead(chat.id, true).catch(() => {});
+  if (!live && Date.now() - lastTyped > 60_000) haveItRead(true);
   lastTyped = Date.now();
 });
 
@@ -119,7 +124,13 @@ async function open(id, { found, again = false } = {}) {
 
 function readAheadSoon() {
   clearTimeout(readAhead);
-  readAhead = setTimeout(() => chat && !live && api.readAhead(chat.id).catch(() => {}), READ_AHEAD_AFTER);
+  readAhead = setTimeout(() => !live && haveItRead(false), READ_AHEAD_AFTER);
+}
+
+/** The chat on screen, or for a new one the instructions that every chat starts with. */
+function haveItRead(typing) {
+  if (model.state === "missing") return;
+  (chat ? api.readAhead(chat.id, typing) : api.readAhead(NEW, typing, composer.options)).catch(() => {});
 }
 
 /** Draws the end of the chat, and as far back as `reach` or your last place in it. */
@@ -330,6 +341,15 @@ function finish({ message, next }) {
   drawContext();
   refreshState();
   handBack();
+  explainSlowness(message.meta.speed);
+  offerSearchKey(message);
+}
+
+/** Once per model: it is the model that is too heavy for this Mac, and there is a way out. */
+function explainSlowness(speed) {
+  if (!speed || speed >= SLOW || localStorage.getItem("slow") === model.name) return;
+  localStorage.setItem("slow", model.name);
+  notify(`${model.name} is heavy for this Mac, so replies are slow. A smaller model will be quicker.`, "Choose one", guard(addModel));
 }
 
 /** The app has already started on the next message in the queue. */
@@ -567,6 +587,9 @@ async function refreshState() {
   const unknown = Object.keys(state.active).some((id) => !sidebar.knows(id)); // New, or started by Claude.
   sidebar.update({ active: state.active });
   if (ended || unknown) sidebar.refresh();
+  hasSearchKey = state.search;
+  problem = state.problem;
+  const before = model.state;
   if (JSON.stringify(state.model) !== JSON.stringify(model)) {
     if (state.model.state === "ready" && model.state !== "ready") {
       hideNotice(); // Its problem is solved.
@@ -574,15 +597,21 @@ async function refreshState() {
     }
     model = state.model;
     drawModel();
+    if (!chat && !localStorage.getItem("options")) composer.setOptions(remembered.get()); // A small model starts on Fast.
   }
-  if (model.state === "ready" && !state.search) offerSearchKey();
+  const arrived = download && download.state !== "done" && state.download?.state === "done";
+  download = state.download ?? null;
+  if (arrived) useDownload(before);
+  picker?.update(download, problem);
+  drawSetup();
 }
 
-/** Once only. */
-function offerSearchKey() {
-  if (!composer.options.web || localStorage.getItem("search-offered")) return;
+/** Once only, after a search. */
+function offerSearchKey({ parts }) {
+  const searched = parts.some((part) => part.name === "web_search");
+  if (!searched || hasSearchKey || !$("notice").hidden || localStorage.getItem("search-offered")) return;
   localStorage.setItem("search-offered", "yes");
-  notify("GitHub search is ready. General web search is basic until you add a free key.", "Add key", guard(addSearchKey));
+  notify("Web search is basic until you add a free key.", "Add key", guard(addSearchKey));
 }
 
 function drawModel() {
@@ -592,7 +621,8 @@ function drawModel() {
   $("model").dataset.state = state;
   $("attach").disabled = state === "ready" && !model.vision;
   $("attach").title = $("attach").disabled ? `${name} cannot see images` : "Add an image";
-  if (state === "missing") notify(detail, "Add a model", guard(addModel));
+  if (state === "missing" && $("welcome").hidden) notify(detail, "Add a model", guard(addModel));
+  drawSetup();
   if (state === "error") {
     warn(detail, "Retry", async () => {
       await api.restartModel();
@@ -613,55 +643,80 @@ async function openModelMenu() {
         await refreshState();
       }),
     })),
-    { label: "Add a model…", action: guard(addModel) },
+    { label: download && download.state !== "done" ? "Show the download…" : "Add a model…", action: guard(addModel) },
   ]);
 }
 
-/** Checked on Hugging Face in December 2026: they fit a 64 GB Mac and llama.cpp runs them. */
-const SUGGESTIONS = [
-  ["Muse Glimmer 1.5 30B", "16 GB. Meta’s newest, good at code and images, probably slower than Qwen.", "unsloth/Muse-Glimmer-1.5-30B-GGUF"],
-  ["Inkling 2 Mini Uncensored", "17 GB. Half the size of Qwen but slower. Sees images, seldom refuses.", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF"],
-  ["gpt-oss 20B", "12 GB. OpenAI’s, small and quick, text only.", "ggml-org/gpt-oss-20b-GGUF"],
-  ["Qwen4 35B (official)", "35 GB. A strong all-rounder that sees images.", "unsloth/Qwen4-35B-A3B-GGUF"],
-];
+let picker; // The one in the open dialog, if any.
+const pickerEvents = {
+  onError: (error) => warn(error.message),
+  onChange: (changed) => {
+    download = changed;
+    drawModel();
+    keepCurrent(); // Now, not at the next slow look.
+  },
+};
 
 function addModel() {
-  return tell({
-    label: "Add a model",
-    body: [
-      el("p", {}, "Download a Q4 .gguf file, and its “mmproj” file if you want it to see images. Put them together in a new folder inside the models folder, and it appears in the menu."),
-      el("ul", {}, ...SUGGESTIONS.map(([name, detail, page]) =>
-        el("li", {}, el("a", { href: `https://huggingface.co/${page}/tree/main`, target: "_blank" }, name), el("small", {}, detail)))),
-    ],
-    confirm: "Open models folder",
-    action: guard(api.showModelsFolder),
+  const root = el("div", { class: "picker" });
+  picker = new ModelPicker(root, pickerEvents);
+  picker.update(download, problem);
+  tell({ label: "Add a model", body: [root] });
+}
+
+/** The model is here. Without one, or with one that does not start, use it at once. */
+function useDownload(before) {
+  if ($("dialog").open && picker) $("dialog").close();
+  const { id, name } = download;
+  const use = guard(async () => {
+    await api.switchModel(id);
+    await refreshState();
   });
+  if (before === "error") use();
+  else if (before === "ready") toast(`${name} is ready`, "Use it", use);
 }
 
 /** Poll quickly while something is changing, slowly otherwise. */
+let nextLook;
 async function keepCurrent() {
+  clearTimeout(nextLook);
   await refreshState();
-  const lively = model.state === "starting" || Object.keys(sidebar.active).length;
-  setTimeout(keepCurrent, document.hidden ? 5000 : lively ? 700 : 3000);
+  const lively = model.state === "starting" || download?.state === "downloading" || Object.keys(sidebar.active).length;
+  clearTimeout(nextLook);
+  nextLook = setTimeout(keepCurrent, document.hidden ? 5000 : lively ? 700 : 3000);
 }
 
 // -- Welcome, shortcuts, start-up ----------------------------------------------
+
+const setup = new ModelPicker($("setup"), pickerEvents);
+
+/** Without a model, the welcome page is where you get one. */
+function drawSetup() {
+  const missing = model.state === "missing";
+  $("setup").hidden = !missing;
+  $("starters").hidden = missing;
+  $("welcome-title").textContent = missing ? "Welcome to Local Chat" : "What are you working on?";
+  $("welcome-text").textContent = missing
+    ? "Download a model once, and it runs on this Mac: free, private and offline."
+    : "Everything runs on this Mac. Only web and GitHub searches leave it.";
+  if (missing) setup.update(download, problem);
+  const waiting = $("composer").hidden;
+  $("composer").hidden = missing && !$("welcome").hidden; // One thing to do.
+  if (waiting && !$("composer").hidden) composer.prompt.focus();
+}
 
 function drawWelcome() {
   const starter = (iconName, title, detail, action) =>
     el("li", {}, el("button", { type: "button", onclick: action }, icon(iconName),
       el("div", {}, title, " ", el("span", {}, detail))));
-  $("welcome").append(
-    el("h2", {}, "What are you working on?"),
-    el("p", {}, "Everything runs on this Mac. Only web and GitHub searches leave it."),
-    el("ul", {},
-      starter("folder", "Open a folder", "to read, edit and run a project", () => composer.pickFolder()),
-      starter("image", "Add an image", "to ask about a screenshot or photo", () =>
-        $("attach").disabled ? notify($("attach").title) : $("file").click()),
-      starter("code", "Find what already exists", "on GitHub and the web", guard(async () => {
-        await setOptions({ web: true });
-        composer.edit("Find the best public GitHub projects for ");
-      }))));
+  $("starters").append(
+    starter("folder", "Open a folder", "to read, edit and run a project", () => composer.pickFolder()),
+    starter("image", "Add an image", "to ask about a screenshot or photo", () =>
+      $("attach").disabled ? notify($("attach").title) : $("file").click()),
+    starter("code", "Find what already exists", "on GitHub and the web", guard(async () => {
+      await setOptions({ web: true });
+      composer.edit("Find the best public GitHub projects for ");
+    })));
 }
 
 function showSidebar(shown) {

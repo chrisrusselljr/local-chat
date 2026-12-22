@@ -5,9 +5,12 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  test:
-    runs-on: ubuntu-latest # The interface tests need a Mac; run `make test` there.
+  server:
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -16,3 +19,14 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get install -y zsh
       - run: python3 tests/parallel.py
+      - run: pipx run black==25.1.0 --check localchat tests bench
+  app: # The interface, in the web engine the app uses, and a build of the app.
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make test
+      - run: make package

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import config, library
+from . import config, downloads, hardware, library
 from .engine import EFFORT, Busy, Engine
 from .model import Model, ModelError
 from .store import NotFound, Store
@@ -48,6 +48,7 @@ class App:
     def __init__(self, store: Store, model: Model) -> None:
         self.store, self.model = store, model
         self.engine = Engine(store, model)
+        self.downloads = downloads.Downloads()
 
     # Each method below answers one route. See ROUTES.
 
@@ -56,6 +57,8 @@ class App:
             "model": self.model.status(),
             "active": self.engine.active(),
             "search": config.SEARCH_KEY.exists(),
+            "download": self.downloads.status(),
+            "problem": hardware.check.problem(),
         }
 
     def restart_model(self, request) -> dict:
@@ -78,6 +81,38 @@ class App:
         self.model.switch(str(request.body.get("id", "")))
         self.engine.reading()
         return self.model.status()
+
+    def suggested_models(self, request) -> dict:
+        return {"models": downloads.suggestions()}
+
+    def model_sizes(self, request) -> dict:
+        found = downloads.choices(str(request.body.get("link", "")))
+        usual = downloads.usual(found)
+        return {
+            "name": usual.name,
+            "license": usual.license,
+            "page": downloads.page(usual.repo),
+            "sizes": [
+                {"label": choice.label, "size": f"{choice.size / 1e9:.1f} GB"}
+                | {"usual": choice is usual, "fits": hardware.fits(choice.size)}
+                for choice in found
+            ],
+        }
+
+    def download(self, request) -> dict:
+        """Start one, or continue the last when no link is given."""
+        if link := str(request.body.get("link", "")):
+            found = downloads.choices(link)
+            label = request.body.get("label")
+            chosen = [choice for choice in found if choice.label == label]
+            self.downloads.start(chosen[0] if chosen else downloads.usual(found))
+        else:
+            self.downloads.resume()
+        return {"download": self.downloads.status()}
+
+    def cancel_download(self, request) -> dict:
+        self.downloads.cancel()
+        return {"download": None}
 
     def show_models_folder(self, request) -> dict:
         subprocess.run(["open", str(config.MODELS)], check=False)
@@ -106,7 +141,9 @@ class App:
         return {**chat, "messages": messages, "active": active}
 
     def read_ahead(self, request, chat_id) -> dict:
-        self.engine.read_ahead(chat_id, request.body.get("typing") is True)
+        typing = request.body.pop("typing", False) is True
+        options = _options(request.body) if chat_id == "new" else None
+        self.engine.read_ahead(chat_id, typing, options)
         return {}
 
     def update_chat(self, request, chat_id) -> dict:
@@ -215,6 +252,10 @@ ROUTES = [
     ("GET", r"/api/models", App.models),
     ("PUT", r"/api/model", App.switch_model),
     ("POST", r"/api/models/show-folder", App.show_models_folder),
+    ("GET", r"/api/models/suggested", App.suggested_models),
+    ("POST", r"/api/models/sizes", App.model_sizes),
+    ("POST", r"/api/download", App.download),
+    ("DELETE", r"/api/download", App.cancel_download),
     ("PUT", r"/api/search-key", App.save_search_key),
     ("POST", r"/api/images", App.upload),
     ("POST", r"/api/reword", App.reword),
@@ -288,7 +329,12 @@ class Handler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.NOT_FOUND, str(error))
         except Busy as error:
             self._error(HTTPStatus.CONFLICT, str(error))
-        except (BadRequest, ModelError, ValueError) as error:
+        except (
+            BadRequest,
+            ModelError,
+            downloads.DownloadError,
+            ValueError,
+        ) as error:
             self._error(HTTPStatus.BAD_REQUEST, str(error))
         except ConnectionError:
             self.close_connection = True

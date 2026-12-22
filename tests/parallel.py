@@ -6,15 +6,17 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+SLOW = ("test_ui", "test_controls")
 ROOT = Path(__file__).parent.parent
 
 
 def names() -> list[str]:
     files = sorted(path.stem for path in (ROOT / "tests").glob("test_*.py"))
-    groups = [f"tests.{name}" for name in files if name != "test_ui"]
+    groups = [f"tests.{name}" for name in files if name not in SLOW]
     sys.path.insert(0, str(ROOT))
-    module = unittest.defaultTestLoader.loadTestsFromName("tests.test_ui")
-    return groups + [test.id() for tests in module for test in tests]
+    load = unittest.defaultTestLoader.loadTestsFromName
+    modules = [load(f"tests.{name}") for name in SLOW]
+    return groups + [t.id() for module in modules for tests in module for t in tests]
 
 
 def run(name: str) -> tuple[str, subprocess.CompletedProcess]:

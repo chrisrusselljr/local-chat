@@ -1,0 +1,4 @@
+#!/bin/zsh
+# Lists the models that suit this Mac, or downloads one: local-chat-model <name or link>
+export PYTHONPATH="${0:A:h}"
+exec "$PYTHONPATH/runtime/python/bin/python3" -B -m localchat.downloads "$@"

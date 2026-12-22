@@ -218,6 +218,22 @@ class ReplyTest(TestCase):
         time.sleep(0.05)
         self.assertEqual(engine.model.warmed_up, 2)
 
+    def test_the_instructions_are_read_before_the_first_chat(self):
+        engine, chat = self.engine()
+        for _ in range(2):
+            engine.read_ahead("new", options={"web": True})
+            time.sleep(0.1)
+        self.assertEqual(engine.model.warmed_up, 1)
+        (request,) = engine.model.asides
+        engine.store.update_chat(chat, options={"web": True})
+        self.ask(engine, chat, "Something else")
+        (sent,) = engine.model.requests
+        self.assertEqual(request["messages"][0], sent["messages"][0])
+        self.assertEqual(request["tools"], sent["tools"])
+        engine.read_ahead("new", options={})  # It has a chat in mind now.
+        time.sleep(0.05)
+        self.assertEqual(engine.model.warmed_up, 1)
+
     def test_rewording_does_not_wait_for_another_reply(self):
         engine, chat = self.engine(unfinished("Half"))
         self.queue_up(engine, chat, ("A", ""))

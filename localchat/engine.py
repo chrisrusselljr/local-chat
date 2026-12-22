@@ -24,6 +24,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NamedTuple
 
 from . import dictation
@@ -63,6 +64,9 @@ class Setup(NamedTuple):
     tools: dict
     history: History
     thinking: int  # Tokens it may think for.
+
+
+HELLO = {"id": 1, "role": "user", "parts": [{"type": "text", "text": "Hi"}]}
 
 
 class Engine:
@@ -165,19 +169,33 @@ class Engine:
         if reply.message["meta"].get("status") == "done":
             self._in_the_background(reply.chat_id, reply.history.tidy, Cancel())
 
-    def read_ahead(self, chat_id: str, typing: bool = False) -> None:
+    def read_ahead(self, chat_id: str, typing=False, options: dict | None = None):
         """You opened this chat: have the model read it before you write. After a
         restart, 20,000 tokens would keep you waiting for a minute. A sleeping model
-        stays asleep until you are typing. Only the chat opened last is read."""
+        stays asleep until you are typing. Only the chat opened last is read.
+
+        With `options` it is a new chat, not saved yet. If the model has read nothing so
+        far, it reads the instructions, which would hold up the first answer."""
         asleep = self.model.asleep()
         if asleep and not typing:
             return
         being_read, cancel = self._ahead
         if chat_id == being_read and not cancel:
             return
+        new = options is not None
+        if new and self._loaded and not asleep:
+            return
         cancel.set()
-        if (asleep or chat_id != self._loaded) and self.store.messages(chat_id):
-            work = self.prepare(chat_id).history.load
+        if new:
+            blank = {"options": options, "summary": "", "summary_through": 0}
+            unsaved = SimpleNamespace(chat=lambda _: blank)
+            load = self.prepare(chat_id, unsaved).history.load
+            work = lambda _, cancel: load([HELLO], cancel)
+        elif asleep or chat_id != self._loaded:
+            work = self.store.messages(chat_id) and self.prepare(chat_id).history.load
+        else:
+            work = None
+        if work:
             cancel = Cancel()
             self._ahead = (chat_id, cancel)
             threading.Thread(
@@ -239,15 +257,16 @@ class Engine:
         finally:
             self.turn.release()
 
-    def prepare(self, chat_id: str) -> Setup:
-        options = self.store.chat(chat_id)["options"]
+    def prepare(self, chat_id: str, store: Store | None = None) -> Setup:
+        store = store or self.store
+        options = store.chat(chat_id)["options"]
         folder = Path(options["folder"]) if options.get("folder") else None
         if folder and not folder.is_dir():
             raise ModelError(f"The folder {folder} is gone. Choose another one.")
         tools = available(folder=folder, web=bool(options.get("web")))
         schemas = [tool.schema() for tool in tools.values()]
         effort, thinking = EFFORT[options.get("thinking", "off")]
-        history = History(self.store, self.model, chat_id, schemas, effort)
+        history = History(store, self.model, chat_id, schemas, effort)
         return Setup(folder, tools, history, thinking)
 
     def take_turn(self, timeout: float) -> bool:

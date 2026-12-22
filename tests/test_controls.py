@@ -1,8 +1,13 @@
 """Clicks through every control: chips, menus, dialogs, buttons and shortcuts."""
 
+import time
+from unittest.mock import patch
+
 from localchat import config
 
-from .support import call, say
+from .support import call, say, slowly
+from .hub import Hub
+from .test_downloads import FILES
 from .test_ui import PageTestCase
 
 MORE_HELPERS = """
@@ -16,10 +21,12 @@ Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text)
 """
 
 
-class ControlsTest(PageTestCase):
+class Clicking(PageTestCase):
     def check(self, script: str) -> None:
         super().check(MORE_HELPERS + script)
 
+
+class ControlsTest(Clicking):
     def test_effort_and_web(self):
         self.check(
             """
@@ -134,7 +141,8 @@ class ControlsTest(PageTestCase):
             (config.MODELS / f"{name}.gguf").touch()
         self.check(
             """
-            const [folder, image, find] = all("#welcome button");
+            await until(() => $("#welcome-title").textContent === "What are you working on?");
+            const [folder, image, find] = all("#starters button");
             find.click();
             await until(() => $("#prompt").value.startsWith("Find the best"));
             folder.click();
@@ -304,6 +312,144 @@ class ControlsTest(PageTestCase):
             equal(all(".chat-row.picked").length, 1);
             key("Escape");
             equal(all(".chat-row.picked").length, 0);
+        """
+        )
+
+
+class GettingAModelTest(Clicking):
+    """What someone sees the first time."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.hub = Hub(self, FILES)
+        self.model.missing = True
+
+    def test_one_click_downloads_a_model_and_the_app_is_ready(self):
+        self.hub.delay = 0.25
+        self.check(
+            """
+            await until(() => $("#setup .primary"));
+            equal($("#welcome-title").textContent, "Welcome to Local Chat");
+            equal([$("#starters").hidden, $("#notice").hidden], [true, true]);
+            equal(all("#setup .primary").length, 1);
+            $("#setup .primary").click();
+            const bar = await until(() => $("#setup progress"));
+            await until(() => bar.value > 0.2 && bar.value < 1, "progress moves");
+            equal($("#setup .amount").textContent.endsWith("GB"), true);
+            await until(() => $("#setup").hidden, "chat is ready");
+            equal([$("#starters").hidden, $("#welcome-title").textContent], [false, "What are you working on?"]);
+            equal([document.activeElement.id, $("#toast").hidden], ["prompt", true]);
+        """
+        )
+
+    def test_a_download_can_be_cancelled_and_a_problem_continued(self):
+        self.hub.delay = 0.05
+        self.check(
+            """
+            await until(() => $("#setup .primary"));
+            $("#setup .primary").click();
+            await until(() => $("#setup progress"));
+            await press("Cancel");
+            await until(() => $("#setup details"), "the choice is back");
+        """
+        )
+        self.hub.delay = 0
+        self.hub.wrong_checksum = True
+        self.check(
+            """
+            await until(() => $("#setup .primary"));
+            $("#setup .primary").click();
+            await until(() => $("#setup [role=alert]")?.textContent.includes("damaged"));
+            equal(button("Continue") !== undefined, true);
+        """
+        )
+
+    def test_a_mac_that_cannot_run_models_says_so_instead(self):
+        with patch(
+            "localchat.hardware.check.problem", return_value="No graphics chip."
+        ):
+            self.check(
+                """
+                await until(() => $("#setup [role=alert]")?.textContent === "No graphics chip.");
+                equal($("#setup .primary"), null);
+            """
+            )
+
+    def test_a_small_model_starts_on_fast_until_you_choose(self):
+        self.model.missing = False
+        self.model.small = True
+        self.check(
+            """
+            const effort = () => $("#effort").textContent;
+            await until(() => effort() === "Fast");
+            $("#effort").click();
+            option("Balanced").click();
+            await until(() => effort() === "Balanced");
+            // reload
+            await until(() => $("#model").dataset.state === "ready");
+            equal($("#effort").textContent, "Balanced");
+        """
+        )
+
+    def test_a_search_key_is_offered_after_a_search_only(self):
+        self.model.missing = False
+        self.model.steps = [
+            say("Hello"),
+            call(("web_search", {"query": "x"})),
+            slowly("Found it, and this is what it says. " * 5),
+        ]
+        with patch("localchat.tools.web.bing", return_value="No results."):
+            self.check(
+                """
+                send("Hi");
+                await settled();
+                equal($("#notice").hidden, true);
+                send("Search for x");
+                await until(() => $("#notice").textContent.includes("free key"));
+            """
+            )
+
+    def test_a_slow_model_is_explained_once(self):
+        self.model.missing = False
+        slow = say("Hello " * 100)
+        slow[-1]["timings"]["predicted_ms"] = 5000
+        self.model.steps = [(time.sleep(0.003) or c for c in slow) for _ in range(2)]
+        self.check(
+            """
+            send("Hi");
+            await until(() => $("#notice").textContent.includes("heavy for this Mac"));
+            await press("Choose one");
+            await until(() => $("#dialog .picker .primary"));
+            await press("Close");
+            send("Again");
+            await until(() => all(".assistant").length === 2);
+            await settled();
+            equal($("#notice").hidden, true);
+        """
+        )
+
+    def test_a_pasted_link_offers_its_sizes(self):
+        self.model.missing = False
+        self.check(
+            """
+            $("#model").click();
+            await until(() => !$("#menu").hidden);
+            option("Add a model").click();
+            const details = await until(() => $("#dialog details"));
+            details.open = true;
+            $("#dialog input").value = "nonsense";
+            button("Find").click();
+            await until(() => $("#dialog .problem")?.textContent.includes("huggingface.co"));
+            $("#dialog input").value = "https://huggingface.co/owner/test-GGUF";
+            button("Find").click();
+            const select = await until(() => $("#dialog select"));
+            equal([select.options.length, select.value], [3, "Q4_K_M"]);
+            const licence = $("#dialog .sizes a");
+            equal([licence.textContent, licence.href.endsWith("/owner/test-GGUF")], ["mit", true]);
+            select.value = "Q2_K";
+            all("#dialog .sizes button")[0].click();
+            await until(() => $("#toast").textContent.includes("is ready"), "it says so");
+            equal($("#dialog").open, false);
         """
         )
 

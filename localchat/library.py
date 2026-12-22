@@ -17,6 +17,7 @@ SHARD = re.compile(r"-(\d{5})-of-\d{5}$")
 FORMAT = re.compile(
     r"[-_.](?:UD-|AD-|i1-)?(?:I?Q\d\w*|BF16|F16|F32|MXFP4\w*|NVFP4)$", re.I
 )
+HELPERS = ("mmproj", "mtp-", "dflash-", "dspark-", "eagle3-")
 NOISE = {"a3b", "a4b", "a7b", "it", "instruct", "gguf", "chat"}
 
 
@@ -40,6 +41,11 @@ class Weights:
         return {"id": self.id, "name": self.name, "detail": f"{size}, {abilities}"}
 
 
+def is_model(name: str) -> bool:
+    """Not one of the helpers that are published next to a model."""
+    return not name.startswith(HELPERS) and "imatrix" not in name and "LoRA" not in name
+
+
 def installed() -> list[Weights]:
     """Every model in the folder, by name."""
     files = sorted(config.MODELS.rglob("*.gguf"))
@@ -47,7 +53,7 @@ def installed() -> list[Weights]:
     found = []
     for path in files:
         shard = SHARD.search(path.stem)
-        if path in projectors or path.name.startswith(("mtp-", "dflash-", "eagle3-")):
+        if not is_model(path.name):
             continue
         if shard and shard[1] != "00001":
             continue

@@ -1,12 +1,29 @@
 # Local Chat
 
-A Mac app for chatting with a language model that runs on your own computer. It opens
-from an icon, works offline, and keeps every chat on your Mac. There is no account and no
-subscription: you download a model once, and it is yours to use.
+**Chat with an uncensored model on your own Mac.** Local Chat suggests one that fits your
+Mac, downloads it when you click, and keeps your chats on your computer. Free, no account,
+works offline.
 
-[What it is for](#what-it-is-for) · [Features](#features) · [Install](#install) ·
-[First steps](#first-steps) · [Shortcuts](#shortcuts) · [Privacy](#privacy) ·
-[Troubleshooting](#troubleshooting) · [Work on it](#work-on-it)
+**[Download for Mac](https://github.com/chrisrusselljr/local-chat/releases/latest/download/Local-Chat.zip)**
+(30 MB) · then click **Download** next to the model, and chat. [Steps](#install)
+
+### What you need
+
+| | Required |
+|---|---|
+| **Mac** | Apple chip: M1 or newer. Check in the Apple menu › **About This Mac**, next to **Chip** |
+| **macOS** | 13 Ventura or newer |
+| **Memory** | 8 GB at least, for a small regular model. **16 GB or more for an uncensored one** |
+| **Free disk space** | 9 GB for the small model, 15 to 42 GB for the uncensored ones |
+| **Internet** | To download the app and a model. After that only for searches, if you use them |
+
+**Does not work on** Intel Macs, Windows, Linux, iPhone or iPad. [Something else?](#something-else)
+lists apps that do. Whether it will be *fast* depends on the chip:
+[Will it be fast on my Mac?](#will-it-be-fast-on-my-mac)
+
+[Install](#install) · [Will it be fast on my Mac?](#will-it-be-fast-on-my-mac) ·
+[Features](#features) · [First steps](#first-steps) · [Shortcuts](#shortcuts) ·
+[Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Contribute](#contribute)
 
 ![Local Chat plans a bug fix, asks before it edits and runs the tests](docs/images/demo.webp)
 
@@ -54,28 +71,59 @@ wrong. Check facts that matter, and read a command before you approve it.
 
 ## Install
 
-You need an Apple silicon Mac with macOS 13 or newer, [Homebrew](https://brew.sh), and
-Apple's command line tools (`xcode-select --install`). The model has to fit in memory with
-room to spare: it has been used on a Mac with 64 GB, with models of 17 to 36 GB. With less
-memory, choose a smaller one.
+1. **[Download Local Chat](https://github.com/chrisrusselljr/local-chat/releases/latest/download/Local-Chat.zip)**,
+   open the zip, and drag the app to Applications.
+2. **Open it.** The first time, macOS says it could not check the app, because this free
+   project is not registered with Apple. If you trust it, click **Done**, go to **System
+   Settings › Privacy & Security**, scroll down, and click **Open Anyway**.
+3. **Click Download** next to the model it suggests for your Mac. Chat opens by itself
+   when the model has arrived. You can quit in between; it continues when you reopen the app.
 
-1. Install what it runs on. `gh` is optional and adds GitHub search.
+![The first window: one suggested model with a Download button](docs/images/setup.png)
 
-   ```bash
-   brew install llama.cpp python gh
-   ```
+Everything it needs is inside the app. Before a download starts, it checks that your Mac
+can run models and has the memory and disk space, and it tells you if one will be slow.
 
-2. In a copy of this repository, build the app and put it in Applications.
+**In Terminal instead**, this does steps 1 and 2, and later updates the app:
 
-   ```bash
-   make install
-   ```
+```bash
+curl -fsSL https://raw.githubusercontent.com/chrisrusselljr/local-chat/main/install.sh | zsh
+```
 
-3. Open **Local Chat**. It asks for a model the first time: see
-   [Models](docs/models.md) for which one to get and where to put it.
+**With a coding agent**, say: *“Set up github.com/chrisrusselljr/local-chat for me.”* It
+finds its instructions in [AGENTS.md](AGENTS.md).
 
-For GitHub search, sign in once with `gh auth login`. For better web search, choose
-**Local Chat › Web Search Key…** and paste a free [Tavily](https://app.tavily.com) key.
+| Your connection | 3.4 GB | 9.3 GB | 17 GB | 37 GB |
+|---|---|---|---|---|
+| 100 Mbit/s | 5 min | 12 min | 23 min | 50 min |
+| 500 Mbit/s | 1 min | 3 min | 5 min | 10 min |
+
+Later, if you want them:
+
+- **Another model.** Click the model's name in the message box, then **Add a model…**. You
+  can paste the link of any GGUF model on Hugging Face. See [Models](docs/models.md).
+- **GitHub search.** `brew install gh`, then `gh auth login`.
+- **Better web search.** Choose **Local Chat › Web Search Key…** and paste a free
+  [Tavily](https://app.tavily.com) key.
+- **Use it from Claude.** Claude can hand work to your local model through MCP. See
+  [Use it from Claude](docs/use-from-claude.md).
+
+To remove it, delete the app and `~/Library/Application Support/Local Chat`, which holds
+your chats and models.
+
+## Will it be fast on my Mac?
+
+| Your Mac | Suggested model | What to expect |
+|---|---|---|
+| 64 GB or more | Qwen4 35B Uncensored | Fast, and the most capable. 39 tokens a second on an M1 Max |
+| 32 to 48 GB, with a Pro or Max chip or an M5 | Inkling 2 Mini Uncensored | Good answers, at reading pace. 22 tokens a second on an M1 Max |
+| 16 to 24 GB, with a Pro chip or an M5 | Inkling 2 Mini Uncensored, compact | 8 to 17 tokens a second, estimated |
+| M1 to M4 without Pro or Max, 16 GB or more | Qwen3.5 4B, regular | Quick, for simple tasks. The compact Inkling fits, but is slow |
+| 8 GB | Qwen3.5 4B, regular | Simple tasks only. It is often wrong about harder ones |
+
+A token is about three quarters of a word. Only the M1 Max with 64 GB was measured. The
+rest is calculated, so [your results](docs/performance.md#measure-your-mac) are welcome.
+[Performance](docs/performance.md) has the numbers for each effort setting.
 
 ## First steps
 
@@ -118,27 +166,43 @@ switch **Web** off. Commands you approve run as you, without a sandbox.
 
 | What you see | What to do |
 |---|---|
-| “No model” | Put a `.gguf` file in the models folder: see [Models](docs/models.md) |
-| The model does not start | Run `brew upgrade llama.cpp`, as new models need a recent version, then press **Retry** |
+| “Local Chat” Not Opened | macOS asks this once: see step 2 of [Install](#install) |
+| “No model” | Click **Add a model** |
+| A download stops | Click **Continue**. It goes on from where it was |
+| The model does not start | Very new models need a newer llama.cpp than the one inside the app. Run `brew install llama.cpp`, and the app uses whichever is newer. Then press **Retry** |
 | The Mac feels slow | Quit the app or switch to a smaller model. The model also leaves memory after 10 idle minutes |
 | The image button is greyed out | The model needs its `mmproj` file next to it to see images |
-| GitHub search does not work | Run `gh auth login` in Terminal |
+| GitHub search does not work | Run `brew install gh`, then `gh auth login` |
 | GitHub asks to wait | It allows 10 code searches a minute. The app waits up to a minute and tries again, or tells you how long it takes |
 
-## Work on it
+## Something else?
+
+These are good too, and some do more. Checked on their own pages in December 2026.
+
+| App | Download, needs | First model | Better when |
+|---|---|---|---|
+| **Local Chat** | 30 MB, Apple chip, macOS 13 | Uncensored, matched to your Mac | You want that ready-made, in a simple app |
+| [LM Studio](https://lmstudio.ai) | 702 MB, Apple chip, macOS 14 | You choose | You want many settings, or Windows and Linux. Closed source |
+| [Ollama](https://ollama.com) | 239 MB, macOS 14 | Regular or in the cloud | You have an **Intel Mac**, or connect other apps |
+| [Jan](https://jan.ai) | 116 MB, Apple chip, macOS 13.6 | Chosen for you | You want cloud models too, or Windows and Linux |
+| [Llama](https://github.com/ggml-org/Llama-macOS) | 1.3 MB plus its engine, Apple chip, macOS 15 | Regular, matched to your Mac | You want a menu bar app by the makers of llama.cpp |
+
+## Contribute
+
+Fixes, ideas, and speed results from other Macs are welcome: see
+[Contributing](CONTRIBUTING.md). To build it yourself, you need Apple's command line tools
+(`xcode-select --install`):
 
 ```bash
-make dev    # run from source at http://127.0.0.1:8091, with separate data
-make test   # about 20 seconds; no model needed
+git clone https://github.com/chrisrusselljr/local-chat.git && cd local-chat && make install
 ```
 
-Quit the app before `make dev`, as both use the same port for the model, and put a model in
-`~/.local-chat-dev/models`. A link to the app's own folder will do.
+[How it works](docs/architecture.md) explains the parts and the decisions behind them. The
+server uses only Python's standard library, the interface is plain JavaScript, and the
+window is a small Swift program.
 
-`bench/` measures what tests cannot: what a very long chat remembers, how steady the page
-is while text streams in, and whether dictation keeps your meaning. Each file says how to
-run it.
+## Licence
 
-There are no packages to install: the server uses Python's standard library, the
-interface is plain JavaScript, and the window is a small Swift program.
-[How it works](docs/architecture.md) explains the parts and the decisions behind them.
+[MIT](LICENSE). It includes [other open source projects](docs/third-party.md). Models are
+not included, and each has its own licence. What a model writes, and what you do with it,
+is up to you: an uncensored model rarely refuses, and it can be wrong.

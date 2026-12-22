@@ -59,7 +59,7 @@ export function tell({ label, body, confirm, action }) {
     el("section", { "aria-label": label }, el("h2", {}, label), ...body,
       el("div", { class: "actions" },
         el("button", { type: "button", class: "button", onclick: done() }, "Close"),
-        el("button", { type: "button", class: "button primary", onclick: done(action) }, confirm))));
+        confirm ? el("button", { type: "button", class: "button primary", onclick: done(action) }, confirm) : null)));
   dialog.showModal();
 }
 

@@ -245,7 +245,7 @@ main {
   text-wrap: balance;
 }
 
-#welcome p {
+#welcome-text {
   margin: 0 0 22px;
   color: var(--muted);
 }
@@ -278,6 +278,90 @@ main {
 
 #welcome li span {
   color: var(--muted);
+}
+
+/* -- Getting a model ------------------------------------------------------ */
+
+.picker {
+  font-size: 13.5px;
+}
+
+.model-row,
+.picker form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.model-row > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-row strong {
+  display: block;
+  font-weight: 600;
+}
+
+.model-row small,
+.picker p,
+.picker summary {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.model-row small {
+  display: block;
+}
+
+.picker a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.picker p {
+  margin: 6px 0;
+}
+
+.picker .problem,
+.picker .warning {
+  color: var(--ink);
+}
+
+.picker summary {
+  width: fit-content;
+  padding: 4px 0;
+  cursor: default;
+}
+
+.picker input,
+.picker select {
+  min-width: 0;
+  margin: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--canvas);
+}
+
+.picker input {
+  flex: 1;
+}
+
+.picker select {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.picker .button:disabled {
+  opacity: 0.45;
+}
+
+.picker progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
 }
 
 /* -- Composer ------------------------------------------------------------ */
