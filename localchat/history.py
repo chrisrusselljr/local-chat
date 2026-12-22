@@ -31,7 +31,7 @@ TIDY_AT = 0.75  # Of the prompt budget: when to make room between messages.
 ENOUGH = 0.5  # Of the prompt budget: dropping tool output must get below this.
 KEEP = 0.3  # Of the prompt budget: how much recent conversation stays word for word.
 SUMMARY_TOKENS = 1200
-SUMMARY_SETTINGS = {"max_tokens": SUMMARY_TOKENS, "temperature": 0.2}
+PRECISE = {"temperature": 0.2}
 MAX_REPLY_TOKENS = 16384
 
 SYSTEM = """You are a helpful assistant running privately on the user's Mac. \
@@ -105,6 +105,7 @@ class History:
         self.tools = tools
         # Templates put the effort at the start of the prompt, so asking for no
         # thinking in any other way would miss the cache.
+        self.effort = effort
         self.without_thinking = {
             "reasoning_effort": effort,
             "reasoning_budget_tokens": 0,
@@ -144,6 +145,16 @@ class History:
         self._make_room(messages, used, cancel, on_status=lambda text: None)
         warm_up = self._request(messages) | self.without_thinking | {"max_tokens": 1}
         self.model.complete(warm_up, cancel)
+
+    def aside(self, messages: list, text: str, room: int, cancel: Cancel) -> str:
+        """Ask something that will not be part of the chat, reusing what is cached.
+        Empty when it does not fit, for example after switching to a smaller model."""
+        request = self._request(messages)
+        request["messages"].append({"role": "user", "content": text})
+        if self.model.count_tokens(request) + room > self.model.context:
+            return ""
+        settings = self.without_thinking | PRECISE | {"max_tokens": room}
+        return self.model.complete(request | settings, cancel)
 
     def _make_room(self, messages, used, cancel, on_status) -> None:
         on_status("Making room in the conversation")
@@ -233,12 +244,7 @@ class History:
         """Ask at the end of the finished turns, which the model has just read."""
         if recent[-1]["meta"].get("status") == "running":
             recent = recent[: _last_question(recent)]
-        request = self._request(recent)
-        request["messages"].append({"role": "user", "content": SUMMARISE_ABOVE})
-        if self.model.count_tokens(request) + SUMMARY_TOKENS > self.model.context:
-            return ""  # For example after switching to a model with less room.
-        settings = self.without_thinking | SUMMARY_SETTINGS
-        return self.model.complete(request | settings, cancel)
+        return self.aside(recent, SUMMARISE_ABOVE, SUMMARY_TOKENS, cancel)
 
     def _summarise_as_text(self, old: list, cancel: Cancel) -> str:
         """The slow way, piece by piece, for a chat too long to read at once."""
@@ -250,7 +256,10 @@ class History:
                 {"role": "user", "content": f"{earlier}Conversation:\n{passage}"},
             ]
             summary = self.model.complete(
-                {"messages": prompt} | self.without_thinking | SUMMARY_SETTINGS, cancel
+                {"messages": prompt, "max_tokens": SUMMARY_TOKENS}
+                | self.without_thinking
+                | PRECISE,
+                cancel,
             )
         return summary
 

@@ -13,6 +13,10 @@
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>LSMultipleInstancesProhibited</key><true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Local Chat listens only while you dictate. The sound stays on this Mac.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Turns what you dictate into text, on this Mac.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key>
   <dict><key>NSAllowsLocalNetworking</key><true/></dict>

@@ -165,6 +165,12 @@ class App:
         self.engine.unqueue(chat_id, item_id)
         return {}
 
+    def reword(self, request) -> dict:
+        words = str(request.body.get("text", "")).strip()
+        if not words:
+            raise BadRequest("There is nothing to reword.")
+        return {"text": self.engine.reword(str(request.body.get("chat", "")), words)}
+
     def retry(self, request, chat_id) -> dict:
         self._require_idle(chat_id)
         messages = self.store.messages(chat_id)
@@ -215,6 +221,7 @@ ROUTES = [
     ("POST", r"/api/models/show-folder", App.show_models_folder),
     ("PUT", r"/api/search-key", App.save_search_key),
     ("POST", r"/api/images", App.upload),
+    ("POST", r"/api/reword", App.reword),
     ("GET", r"/api/chats", App.chats),
     ("POST", r"/api/chats", App.create_chat),
     ("GET", r"/api/shelf", App.shelf),

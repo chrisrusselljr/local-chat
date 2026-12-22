@@ -17,7 +17,7 @@ const drafts = {
 };
 
 export class Composer {
-  constructor({ onSend, onHurry, onStop, onOptions, onError, onEditLast }) {
+  constructor({ onSend, onHurry, onFinishDictation, onStop, onOptions, onError, onEditLast }) {
     Object.assign(this, { onSend, onStop, onOptions, onError });
     this.images = [];
     this.options = {};
@@ -33,6 +33,7 @@ export class Composer {
     this.prompt.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
+        if (onFinishDictation()) return;
         const first = event.metaKey || event.ctrlKey;
         if (!this.empty) this.submit(first);
         else if (first) onHurry();
@@ -111,6 +112,13 @@ export class Composer {
     const folder = await chooseFolder();
     if (folder) this.onOptions({ folder });
     this.prompt.focus();
+  }
+
+  /** Replace the text, and nothing else. */
+  write(text) {
+    this.prompt.value = text;
+    this.prompt.scrollTop = this.prompt.scrollHeight;
+    this.changed();
   }
 
   /** Put text back for editing. `replacing` is the message it will replace. */

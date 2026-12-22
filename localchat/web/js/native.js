@@ -31,6 +31,12 @@ export function writeClipboard(html, text) {
   ]);
 }
 
+/** Speech to text, by macOS. What it hears arrives at `localChat.heard`. */
+export const dictation = isNative ? {
+  start: (terms) => bridge.postMessage({ action: "startDictation", terms: terms.join("\n") }),
+  stop: () => bridge.postMessage({ action: "stopDictation" }),
+} : null;
+
 /** Bounce the Dock icon once if you are in another app. */
 export const getAttention = () => bridge?.postMessage({ action: "attention" });
 

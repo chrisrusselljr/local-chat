@@ -142,6 +142,17 @@ svg {
   color: var(--muted);
 }
 
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.copy svg {
+  width: 14px;
+  height: 14px;
+}
+
 .button {
   padding: 5px 14px;
   border-radius: 7px;

@@ -101,6 +101,26 @@ class ReplyTest(TestCase):
         self.assertLessEqual(len(self.said(engine, chat)), 4)
         self.assertEqual(engine.active(), {})
 
+    def test_rewording_sees_the_chat_but_does_not_change_it(self):
+        engine, chat = self.engine(say("Sure"))
+        self.ask(engine, chat)
+        before = engine.store.messages(chat)
+        self.assertEqual(engine.reword(chat, "um fix it"), "Fix the failing test.")
+        asked = engine.model.reworded["messages"]
+        self.assertEqual(asked[:-1], engine.model.requests[0]["messages"] + asked[2:-1])
+        self.assertTrue(asked[-1]["content"].endswith("um fix it"))
+        self.assertEqual(engine.store.messages(chat), before)
+        self.assertEqual(engine.reword("", "um fix it"), "Fix the failing test.")
+
+    def test_rewording_does_not_wait_for_another_reply(self):
+        engine, chat = self.engine(unfinished("Half"))
+        self.queue_up(engine, chat, ("A", ""))
+        while not engine.reply(chat).parts:
+            time.sleep(0.01)
+        self.assertEqual(engine.reword(chat, "um fix it"), "um fix it")
+        engine.stop(chat)
+        self.settle(engine)
+
     def test_a_model_problem_is_reported_in_the_chat(self):
         engine, chat = self.engine()
         engine.model.error = "Not enough memory."

@@ -493,3 +493,15 @@ main {
     display: none;
   }
 }
+
+/* -- Dictation ------------------------------------------------------------- */
+
+#mic[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+#composer[data-dictation="rewording"] #prompt {
+  opacity: 0.55;
+}

@@ -2,6 +2,7 @@
 
 import { api, watch } from "./api.js";
 import { chip, Composer } from "./composer.js";
+import { Dictation } from "./dictation.js";
 import { $, dress, el, icon } from "./dom.js";
 import { ask, isMenuOpen, openMenu, tell } from "./menu.js";
 import { AssistantMessage, imagesOf, textOf, userMessage } from "./messages.js";
@@ -43,6 +44,7 @@ const sidebar = new Sidebar({
 const composer = new Composer({
   onSend: guard(send),
   onHurry: guard(async () => chat?.queue.length && live && api.sendFirst(chat.id, chat.queue[0].id)),
+  onFinishDictation: () => dictation.state !== "off" && (dictation.listening && dictation.toggle(), true),
   onStop: () => api.stop(chat.id),
   onOptions: guard(setOptions),
   onError: (text) => warn(text),
@@ -51,6 +53,8 @@ const composer = new Composer({
     if (last && !live) editMessage(last);
   },
 });
+
+const dictation = new Dictation({ composer, chat: () => chat, notify, warn: (text) => warn(text) });
 
 const handlers = {
   onEdit: editMessage,
@@ -69,6 +73,7 @@ const handlers = {
 async function open(id, found) {
   if (id && id === chat?.id && !found?.message) return composer.prompt.focus();
   follower.rest(); // Keep the place in the chat being left.
+  dictation.cancel();
   let next = null;
   if (id) {
     try {
@@ -419,6 +424,15 @@ function rename() {
   title.addEventListener("blur", () => finishRename(true), { once: true });
 }
 
+/** What you most likely want from the last reply: its last code block, or all of it. */
+function copyLast() {
+  const reply = $("thread").querySelector(".assistant:last-child");
+  const button = [...(reply?.querySelectorAll(".code .copy") ?? [])].at(-1) ?? reply?.querySelector(".actions .copy:nth-of-type(2)");
+  if (!button) return;
+  button.click();
+  toast(button.closest(".code") ? "Copied the last code block" : "Copied the reply as Markdown");
+}
+
 function transcript() {
   const names = { user: "You", assistant: "Local Chat" };
   const body = chat.messages.map((message) => `## ${names[message.role]}\n\n${textOf(message)}`);
@@ -621,12 +635,15 @@ const shortcuts = {
     $("search").select();
   },
   "ctrl+meta+s": toggleSidebar,
+  "meta+d": () => dictation.toggle(),
+  "meta+shift+c": copyLast,
   "ctrl+meta+a": () => chat && guard(archive)([chat.id]),
-  Escape: () => live && api.stop(chat.id),
+  Escape: () => dictation.listening ? dictation.toggle() : live && api.stop(chat.id),
 };
 
 document.addEventListener("keydown", (event) => {
-  const keys = [event.ctrlKey && "ctrl", event.metaKey && "meta", event.key].filter(Boolean).join("+");
+  const { ctrlKey, metaKey, shiftKey, key } = event;
+  const keys = [ctrlKey && "ctrl", metaKey && "meta", metaKey && shiftKey && "shift", metaKey ? key.toLowerCase() : key].filter(Boolean).join("+");
   if (!shortcuts[keys] || event.isComposing) return;
   if (keys === "Escape" && (isMenuOpen() || $("dialog").open || document.activeElement === $("search"))) return;
   event.preventDefault();
@@ -652,6 +669,8 @@ window.localChat = {
   search: shortcuts["meta+k"],
   toggleSidebar,
   addSearchKey: guard(addSearchKey),
+  dictate: () => dictation.toggle(),
+  heard: (words) => dictation.heard(words),
   isReplying: async () => Object.keys((await api.state()).active).length > 0,
 };
 

@@ -4,7 +4,7 @@
  * Markdown symbols. Selecting and pressing ⌘C goes through the same code.
  */
 
-import { el } from "./dom.js";
+import { el, icon } from "./dom.js";
 import { isNative, writeClipboard } from "./native.js";
 
 /** Copy drawn Markdown: one or more `.prose` nodes. */
@@ -15,15 +15,16 @@ export async function copyFormatted(nodes) {
 }
 
 export function copyButton(copy, label = "Copy") {
-  const button = el("button", { type: "button", class: "text-button" }, label);
+  const button = el("button", { type: "button", class: "text-button copy" }, icon("copy"), label);
+  const show = (name, text) => button.replaceChildren(icon(name), text);
   button.addEventListener("click", async () => {
     try {
       await copy(button);
-      button.textContent = "Copied";
+      show("check", "Copied");
     } catch {
-      button.textContent = "Couldn’t copy";
+      show("close", "Couldn’t copy");
     }
-    setTimeout(() => (button.textContent = label), 1200);
+    setTimeout(() => show("copy", label), 1200);
   });
   return button;
 }

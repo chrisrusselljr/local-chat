@@ -474,6 +474,51 @@ class InterfaceTest(ServerTestCase):
         """
         )
 
+    def test_dictated_words_are_reworded_and_can_be_put_back(self):
+        self.check(
+            """
+            const hear = (text, done = false, problem = "") => localChat.heard({ text, done, problem });
+            type("Please:");
+            localChat.dictate();
+            equal($("#mic").getAttribute("aria-pressed"), "true");
+            hear("um so like fix");
+            equal($("#prompt").value, "Please: um so like fix");
+            hear("um so like fix the uh test", true);
+            await until(() => $("#prompt").value === "Please: Fix the failing test.");
+            await press("Use my words");
+            equal($("#prompt").value, "Please: um so like fix the uh test");
+            type("");
+            $("#mic").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+            all("#menu button")[1].click();
+            localChat.dictate();
+            hear("um exactly this", true);
+            await new Promise((done) => setTimeout(done, 200));
+            equal($("#prompt").value, "um exactly this");
+            localChat.dictate();
+            hear("", true, "Allow the microphone.");
+            equal($("#notice").textContent.includes("Allow the microphone."), true);
+            equal(all(".message").length, 0);
+        """
+        )
+
+    def test_copy_stays_in_reach_in_a_long_block(self):
+        self.model.steps = [say("```sh\nls\n```\n\n```md\n" + "A line\n" * 90 + "```")]
+        self.check(
+            self.PLACE
+            + """
+            let copied;
+            Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => (copied = text) } });
+            send("Go");
+            await settled();
+            scroller.scrollTop -= 600;
+            await pause(100);
+            const copy = all(".code .copy")[1].getBoundingClientRect(), view = scroller.getBoundingClientRect();
+            equal([copy.top >= view.top, copy.bottom < view.top + 60], [true, true]);
+            document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "C", metaKey: true, shiftKey: true, bubbles: true }));
+            equal(copied.split("\\n").length, 90);
+        """
+        )
+
     def test_a_search_result_opens_at_the_words(self):
         chat = self.long_chat("Long")
         self.store.save_message(

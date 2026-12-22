@@ -115,6 +115,7 @@ final class ChatWindow: NSWindow, NSWindowDelegate {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let backend = Backend()
+    private let dictation = Dictation()
     private var window: ChatWindow!
     private var web: WKWebView!
 
@@ -132,6 +133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window = ChatWindow(content: web)
         window.makeKeyAndOrderFront(nil)
 
+        dictation.onText = { [weak self] text, done, problem in
+            let heard: [String: Any] = ["text": text, "done": done, "problem": problem ?? ""]
+            self?.web.callAsyncJavaScript(
+                "localChat.heard(heard)", arguments: ["heard": heard], in: nil, in: .page)
+        }
         backend.onReady = { [weak self] url in self?.web.load(URLRequest(url: url)) }
         backend.onExit = { [weak self] in self?.fail("Local Chat’s helper stopped unexpectedly.") }
         do { try backend.start() } catch { fail(error.localizedDescription) }
@@ -214,6 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            item("Dictate", #selector(dictate), "d"),
         ]))
         bar.addItem(menu("View", [
             item("Show or Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control]),
@@ -238,6 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func newChat() { call("newChat") }
     @objc private func searchChats() { call("search") }
     @objc private func toggleSidebar() { call("toggleSidebar") }
+    @objc private func dictate() { call("dictate") }
     @objc private func addSearchKey() { call("addSearchKey") }
     @objc private func resetZoom() { web.pageZoom = 1 }
     @objc private func zoomIn() { web.pageZoom = min(2, web.pageZoom + 0.1) }
@@ -267,6 +276,10 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
             return chooseFolder { reply($0, nil) }
         case "copy":
             copy(html: body["html"] ?? "", text: body["text"] ?? "")
+        case "startDictation":
+            dictation.start(terms: (body["terms"] ?? "").components(separatedBy: "\n"))
+        case "stopDictation":
+            dictation.stop()
         case "saveFile":
             save(body["text"] ?? "", as: body["name"] ?? "Chat.md")
         default:

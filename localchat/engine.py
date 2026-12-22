@@ -24,7 +24,9 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
+from . import dictation
 from .history import History
 from .model import Cancel, Cancelled, Model, ModelError
 from .store import UNTITLED, NotFound, Store, close_open_tools, plain_text
@@ -54,6 +56,15 @@ DENIED = (
 
 class Busy(Exception):
     pass
+
+
+class Setup(NamedTuple):
+    """What a chat's options come down to."""
+
+    folder: Path | None
+    tools: dict
+    history: History
+    thinking: int  # Tokens it may think for.
 
 
 class Engine:
@@ -147,6 +158,30 @@ class Engine:
             pass  # It is done when the space is needed instead.
         finally:
             self.turn.release()
+
+    def reword(self, chat_id: str, words: str) -> str:
+        """Make dictated words clear, or return them as they are if the model is busy."""
+        if self.model.status()["state"] != "ready" or not self.take_turn(timeout=1):
+            return words
+        try:
+            if not chat_id:
+                return dictation.reword_alone(self.model, words, Cancel())
+            history = self.prepare(chat_id).history
+            messages = self.store.messages(chat_id)
+            return dictation.reword(history, messages, words, Cancel())
+        finally:
+            self.turn.release()
+
+    def prepare(self, chat_id: str) -> Setup:
+        options = self.store.chat(chat_id)["options"]
+        folder = Path(options["folder"]) if options.get("folder") else None
+        if folder and not folder.is_dir():
+            raise ModelError(f"The folder {folder} is gone. Choose another one.")
+        tools = available(folder=folder, web=bool(options.get("web")))
+        schemas = [tool.schema() for tool in tools.values()]
+        effort, thinking = EFFORT[options.get("thinking", "off")]
+        history = History(self.store, self.model, chat_id, schemas, effort)
+        return Setup(folder, tools, history, thinking)
 
     def take_turn(self, timeout: float) -> bool:
         self._tidying.set()
@@ -329,20 +364,13 @@ class Reply:
             self.engine.turn.release()
 
     def _converse(self) -> str:
-        options = self.store.chat(self.chat_id)["options"]
-        folder = Path(options["folder"]) if options.get("folder") else None
-        if folder and not folder.is_dir():
-            raise ModelError(f"The folder {folder} is gone. Choose another one.")
-        tools = available(folder=folder, web=bool(options.get("web")))
-        schemas = [tool.schema() for tool in tools.values()]
-        effort, thinking = EFFORT[options.get("thinking", "off")]
-        self.history = History(self.store, self.model, self.chat_id, schemas, effort)
+        folder, tools, self.history, thinking = self.engine.prepare(self.chat_id)
         messages = self.store.messages(self.chat_id)[:-1] + [self.message]
         for _ in range(MAX_STEPS):
             with self._model_turn():
                 self._say("Thinking" if thinking else "Reading")
                 request = self.history.request(messages, self.cancel, self._say)
-                request["reasoning_effort"] = effort
+                request["reasoning_effort"] = self.history.effort
                 request["reasoning_budget_tokens"] = thinking
                 request["reasoning_budget_message"] = OUT_OF_THOUGHTS
                 if self.model.name.startswith("Qwen"):  # Others bring their own.

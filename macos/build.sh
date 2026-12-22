@@ -8,7 +8,7 @@ app="build/Local Chat.app"
 rm -rf "$app" build/AppIcon.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-swiftc -O -target arm64-apple-macos13.0 macos/main.swift -o "$app/Contents/MacOS/Local Chat" & main=$!
+swiftc -O -target arm64-apple-macos13.0 macos/main.swift macos/dictation.swift -o "$app/Contents/MacOS/Local Chat" & main=$!
 { swiftc -O macos/icon.swift -o build/icon && build/icon build/AppIcon.iconset } & icon=$!
 wait $main; wait $icon
 iconutil --convert icns build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"

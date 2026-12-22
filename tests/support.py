@@ -97,6 +97,9 @@ class FakeModel:
         prompt = request["messages"][-1]["content"]
         if "Write a title" in prompt:
             return '"A short title."'
+        if "Dictated words:" in prompt:
+            self.reworded = request
+            return "Fix the failing test."
         if request["max_tokens"] == 1:
             self.warmed_up += 1
             return ""
