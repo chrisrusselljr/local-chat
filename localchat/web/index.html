@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Local Chat</title>
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/layout.css" />
+    <link rel="stylesheet" href="/css/messages.css" />
+    <script src="/vendor/markdown-it.min.js" defer></script>
+    <script src="/vendor/highlight.min.js" defer></script>
+    <script src="/js/app.js" type="module"></script>
+  </head>
+  <body>
+    <aside id="sidebar" aria-label="Chats">
+      <div class="titlebar" data-drag>
+        <button id="hide-sidebar" class="icon-button" title="Hide sidebar (⌃⌘S)"></button>
+        <button id="new-chat" class="icon-button" title="New chat (⌘N)"></button>
+      </div>
+      <input id="search" type="search" placeholder="Search" aria-label="Search chats" autocomplete="off" spellcheck="false" />
+      <nav id="chats"></nav>
+    </aside>
+
+    <main>
+      <header class="titlebar" data-drag>
+        <button id="show-sidebar" class="icon-button" title="Show sidebar (⌃⌘S)"></button>
+        <h1 id="title"></h1>
+        <span id="context" role="img"></span>
+        <button id="chat-menu" class="icon-button" title="Chat options" aria-haspopup="menu"></button>
+      </header>
+
+      <div id="scroller" tabindex="-1">
+        <div id="thread" role="log" aria-label="Conversation"></div>
+        <div id="welcome" hidden></div>
+      </div>
+
+      <div id="dock">
+        <button id="to-bottom" class="icon-button" title="Jump to the latest" hidden></button>
+        <div id="notice" role="status" hidden></div>
+        <div id="queue"></div>
+        <form id="composer">
+          <div id="attachments"></div>
+          <textarea id="prompt" rows="1" aria-label="Message" placeholder="Ask anything"></textarea>
+          <div class="toolbar">
+            <button type="button" id="attach" class="icon-button" title="Add an image"></button>
+            <button type="button" id="folder" class="chip"></button>
+            <button type="button" id="auto" class="chip"></button>
+            <button type="button" id="web" class="chip" aria-pressed="false"></button>
+            <button type="button" id="model" class="chip" aria-haspopup="menu"></button>
+            <button type="button" id="effort" class="chip" aria-haspopup="menu"></button>
+            <button type="submit" id="send"></button>
+          </div>
+          <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden />
+        </form>
+      </div>
+    </main>
+
+    <div id="menu" role="menu" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="dialog"></dialog>
+  </body>
+</html>

@@ -1,0 +1,580 @@
+/** Wires everything together: which chat is open, what it is doing, shortcuts. */
+
+import { api, watch } from "./api.js";
+import { chip, Composer } from "./composer.js";
+import { $, dress, el, icon } from "./dom.js";
+import { ask, isMenuOpen, openMenu, tell } from "./menu.js";
+import { AssistantMessage, textOf, userMessage } from "./messages.js";
+import { getAttention, saveFile } from "./native.js";
+import { Follower } from "./scroll.js";
+import { Sidebar } from "./sidebar.js";
+
+const PAGE = 40; // Messages drawn at once; earlier ones load as you scroll up.
+const NEW = "new";
+const narrow = matchMedia("(max-width: 720px)");
+
+let chat = null; // The open chat, or null for a new one that is not saved yet.
+let live = null; // The reply being streamed into the open chat.
+let stopWatching = () => {};
+let firstShown = 0;
+let model = { state: "starting" };
+const queued = {}; // Chat id → messages waiting for the current reply.
+
+const remembered = {
+  get: () => ({ web: true, thinking: "brief", ...JSON.parse(localStorage.getItem("options") ?? "{}") }),
+  // Permission to act without asking is never carried over to a new chat.
+  set: ({ auto, ...options }) => localStorage.setItem("options", JSON.stringify(options)),
+};
+
+const follower = new Follower($("scroller"), $("thread"), (following) => {
+  $("to-bottom").hidden = following;
+});
+
+const sidebar = new Sidebar({ onOpen: open, onDelete: remove });
+
+const composer = new Composer({
+  onSend: guard(send),
+  onStop: () => api.stop(chat.id),
+  onOptions: guard(setOptions),
+  onError: (text) => warn(text),
+  onEditLast: () => {
+    const last = chat?.messages.findLast((message) => message.role === "user");
+    if (last && !live) editMessage(last);
+  },
+});
+
+const handlers = {
+  onEdit: editMessage,
+  onRetry: guard(retry),
+  onContinue: () => send({ text: "Continue", images: [] }),
+  onDecide: guard(async (callId, allow, always) => {
+    if (always) await setOptions({ auto: true });
+    await api.decide(chat.id, callId, allow);
+    composer.prompt.focus();
+  }),
+};
+
+// -- Opening chats ----------------------------------------------------------
+
+async function open(id) {
+  if (id && id === chat?.id) return composer.prompt.focus();
+  let next = null;
+  if (id) {
+    try {
+      next = await api.chat(id);
+    } catch (error) {
+      warn(error.message);
+      return sidebar.refresh();
+    }
+  }
+  stopWatching();
+  live = null;
+  chat = next;
+  localStorage.setItem("open", id ?? "");
+  hideNotice();
+  composer.open(id ?? NEW, chat?.options ?? remembered.get());
+  drawThread();
+  sidebar.update({ selected: id });
+  if (narrow.matches) showSidebar(false);
+  composer.prompt.focus();
+}
+
+function drawThread() {
+  const messages = chat?.messages ?? [];
+  firstShown = Math.max(0, messages.length - PAGE);
+  $("thread").replaceChildren(...messages.slice(firstShown).map(drawMessage));
+  drawEarlierButton();
+  $("welcome").hidden = messages.length > 0;
+  drawHeader();
+  setLive(messages.at(-1)?.meta.status === "running" ? shown.get(messages.at(-1).id) : null);
+  follower.toBottom();
+  if (live) follow();
+}
+
+const shown = new Map(); // Message id → its AssistantMessage.
+
+function drawMessage(message) {
+  if (message.role === "user") return userMessage(message, handlers);
+  const view = new AssistantMessage(message, handlers);
+  shown.set(message.id, view);
+  if (message.meta.status !== "running") view.finish();
+  return view.node;
+}
+
+function drawEarlierButton() {
+  if (!firstShown) return;
+  const button = el("button", { type: "button", id: "earlier", class: "text-button" }, "Show earlier messages");
+  button.addEventListener("click", showEarlier);
+  $("thread").prepend(button);
+}
+
+function showEarlier() {
+  const { scrollHeight, scrollTop } = $("scroller");
+  const from = Math.max(0, firstShown - PAGE);
+  $("earlier").remove();
+  $("thread").prepend(...chat.messages.slice(from, firstShown).map(drawMessage));
+  firstShown = from;
+  drawEarlierButton();
+  $("scroller").scrollTop = scrollTop + $("scroller").scrollHeight - scrollHeight;
+}
+
+$("scroller").addEventListener("scroll", () => {
+  if ($("scroller").scrollTop < 300 && !follower.following && $("earlier")) showEarlier();
+}, { passive: true });
+
+function drawHeader() {
+  const title = chat?.title ?? "New chat";
+  $("title").textContent = title;
+  document.title = title;
+  $("chat-menu").hidden = !chat;
+  drawContext();
+}
+
+function drawContext() {
+  const used = chat?.messages.findLast((message) => message.meta.context)?.meta.context ?? 0;
+  const percent = Math.min(100, Math.round((used / (model.context || 65536)) * 100));
+  $("context").hidden = percent < 10;
+  $("context").style.setProperty("--used", percent);
+  $("context").title = `${percent}% of the model’s memory for this chat is in use. Older messages are summarised when it fills up.`;
+  $("context").setAttribute("aria-label", $("context").title);
+}
+
+// -- Sending ----------------------------------------------------------------
+
+async function send(message) {
+  if (live) {
+    (queued[chat.id] ??= []).push(message);
+    return drawQueue();
+  }
+  hideNotice();
+  if (!chat) {
+    chat = { ...(await api.createChat(composer.options)), messages: [] };
+    localStorage.setItem("open", chat.id);
+    composer.open(chat.id, chat.options);
+    sidebar.selected = chat.id;
+  }
+  const { message: sent, reply } = await api.send(chat.id, message).catch((error) => {
+    composer.edit(message.text, message.images, message.replace);
+    throw error;
+  });
+  if (message.replace) dropFrom(message.replace);
+  addMessage(sent);
+  addMessage(reply);
+  $("welcome").hidden = true;
+  begin(reply);
+}
+
+async function retry() {
+  if (live || !chat) return;
+  hideNotice();
+  const { reply } = await api.retry(chat.id);
+  const last = chat.messages.at(-1);
+  if (last.role === "assistant") dropFrom(last.id);
+  addMessage(reply);
+  begin(reply);
+}
+
+function begin(reply) {
+  setLive(shown.get(reply.id));
+  follower.toBottom();
+  follow();
+  sidebar.refresh();
+}
+
+function addMessage(message) {
+  chat.messages.push(message);
+  $("thread").append(drawMessage(message));
+}
+
+function dropFrom(id) {
+  const index = chat.messages.findIndex((message) => message.id === id);
+  const extra = chat.messages.length - index;
+  chat.messages.length = index;
+  [...$("thread").children].slice(-extra).forEach((node) => node.remove());
+}
+
+function editMessage(message) {
+  if (live) return notify("Stop the reply before editing.");
+  const images = message.parts.filter((part) => part.type === "image").map(({ id }) => id);
+  composer.edit(textOf(message), images, message.id);
+  const later = chat.messages.length - 1 - chat.messages.indexOf(message);
+  if (later > 1) notify("Sending this edit replaces everything after that message.", "Cancel", () => composer.edit(""));
+}
+
+// -- Following a reply --------------------------------------------------------
+
+function setLive(view) {
+  live = view ?? null;
+  composer.setBusy(Boolean(live));
+  drawQueue();
+}
+
+function follow() {
+  const id = chat.id;
+  const onEvent = (event) => {
+    if (event.type === "snapshot") {
+      showTitle(event.title);
+      return resume(event.message);
+    }
+    if (event.type === "title") return showTitle(event.title);
+    if (event.type === "done") return finish(event.message);
+    live.apply(event);
+    if (event.part?.status === "waiting") {
+      getAttention();
+      offerDecision();
+    }
+  };
+  const reload = async () => {
+    if (chat?.id !== id) return;
+    chat = null;
+    await open(id);
+  };
+  stopWatching = watch(id, onEvent, reload);
+}
+
+function showTitle(title) {
+  if (title === chat.title) return;
+  chat.title = title;
+  drawHeader();
+  sidebar.refresh();
+}
+
+/** Start again from everything so far; what is on screen may be behind. */
+function resume(message) {
+  const view = new AssistantMessage(message, handlers);
+  live.node.replaceWith(view.node);
+  shown.set(message.id, view);
+  chat.messages[chat.messages.length - 1] = message;
+  setLive(view);
+  if (message.parts.at(-1)?.status === "waiting") offerDecision();
+}
+
+function finish(message) {
+  chat.messages[chat.messages.length - 1] = message;
+  live.finish(message);
+  setLive(null);
+  getAttention();
+  drawContext();
+  refreshState();
+  const waiting = queued[chat.id];
+  if (!waiting?.length) return;
+  if (message.meta.status === "done") {
+    const next = waiting.shift();
+    drawQueue();
+    guard(send)(next);
+  } else {
+    // Something went wrong or was stopped: hand the waiting text back.
+    composer.edit([...waiting.map(({ text }) => text), composer.prompt.value].filter(Boolean).join("\n\n"),
+      waiting.flatMap(({ images }) => images));
+    delete queued[chat.id];
+    drawQueue();
+  }
+}
+
+/** Return answers the question, unless you are in the middle of typing. */
+function offerDecision() {
+  requestAnimationFrame(() => {
+    if (composer.empty) live?.node.querySelector(".allow")?.focus({ preventScroll: true });
+  });
+}
+
+function drawQueue() {
+  const waiting = queued[chat?.id] ?? [];
+  $("queue").replaceChildren(...waiting.map((message) => {
+    const cancel = el("button", { type: "button", class: "icon-button", title: "Don’t send" });
+    dress(cancel, "close");
+    cancel.addEventListener("click", () => {
+      queued[chat.id] = waiting.filter((other) => other !== message);
+      drawQueue();
+    });
+    return el("div", { class: "queued" }, el("span", {}, `Next: ${message.text || "Image"}`), cancel);
+  }));
+}
+
+// -- Chat options and actions -------------------------------------------------
+
+async function setOptions(changes) {
+  let options = { ...composer.options, ...changes };
+  if (chat) {
+    ({ options } = await api.updateChat(chat.id, { options: changes }));
+    chat.options = options;
+  }
+  remembered.set(options);
+  composer.setOptions(options);
+}
+
+async function remove(id) {
+  await api.deleteChat(id);
+  delete queued[id];
+  if (id === chat?.id) await open(null);
+  await sidebar.refresh();
+  toast("Chat deleted", "Undo", async () => {
+    await api.restoreChat(id);
+    await sidebar.refresh();
+    open(id);
+  });
+}
+
+function rename() {
+  const title = $("title");
+  title.contentEditable = "true";
+  title.focus();
+  getSelection().selectAllChildren(title);
+  const finishRename = async (save) => {
+    title.contentEditable = "false";
+    title.removeEventListener("keydown", onKey);
+    const text = title.textContent.trim();
+    if (save && text && text !== chat.title) {
+      ({ title: chat.title } = await api.updateChat(chat.id, { title: text }));
+      sidebar.refresh();
+    }
+    drawHeader();
+  };
+  const onKey = (event) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") title.textContent = chat.title;
+    title.blur();
+  };
+  title.addEventListener("keydown", onKey);
+  title.addEventListener("blur", () => finishRename(true), { once: true });
+}
+
+function transcript() {
+  const names = { user: "You", assistant: "Local Chat" };
+  const body = chat.messages.map((message) => `## ${names[message.role]}\n\n${textOf(message)}`);
+  return [`# ${chat.title}`, ...body].join("\n\n") + "\n";
+}
+
+function openChatMenu() {
+  const item = (label, action) => ({ label, action: guard(action) });
+  openMenu($("chat-menu"), [
+    item("Rename", rename),
+    item("Copy as Markdown", () => navigator.clipboard.writeText(transcript()).then(() => toast("Copied"))),
+    item("Export…", () => saveFile(`${chat.title.replace(/[/:]/g, "-")}.md`, transcript())),
+    ...(chat.options.folder ? [item("Stop using folder", () => setOptions({ folder: "", auto: false }))] : []),
+    item("Delete", () => remove(chat.id)),
+  ]);
+}
+
+async function addSearchKey() {
+  const key = await ask({
+    label: "Better web search",
+    detail: ["Tavily gives you 1,000 free searches a month, no card needed. ",
+      el("a", { href: "https://app.tavily.com", target: "_blank" }, "Get a key"),
+      ", then paste it here. It is kept only on this Mac."],
+    placeholder: "tvly-…",
+    confirm: "Save",
+    secret: true,
+  });
+  if (!key) return;
+  await api.saveSearchKey(key);
+  hideNotice();
+  toast("Web search is ready");
+}
+
+// -- Messages to the user -----------------------------------------------------
+
+/** Wrap an async action so a failure is shown instead of lost. */
+function guard(action) {
+  return async (...args) => {
+    try {
+      return await action(...args);
+    } catch (error) {
+      warn(error.message);
+    }
+  };
+}
+
+const warn = (...args) => {
+  notify(...args);
+  $("notice").classList.add("problem");
+};
+
+function notify(text, label = "Dismiss", action = () => {}) {
+  const button = el("button", { type: "button", class: "text-button" }, label);
+  button.addEventListener("click", () => (hideNotice(), action()));
+  $("notice").replaceChildren(el("span", {}, text), button);
+  $("notice").classList.remove("problem");
+  $("notice").hidden = false;
+}
+
+function hideNotice() {
+  $("notice").hidden = true;
+}
+
+let toastTimer;
+function toast(text, label, action) {
+  const button = label && el("button", { type: "button" }, label);
+  button?.addEventListener("click", () => {
+    $("toast").hidden = true;
+    guard(action)();
+  });
+  $("toast").replaceChildren(text, button ?? "");
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), label ? 7000 : 1800);
+}
+
+// -- Model status -------------------------------------------------------------
+
+async function refreshState() {
+  let state;
+  try {
+    state = await api.state();
+  } catch (error) {
+    state = { model: { state: "error", detail: error.message }, active: {} };
+  }
+  sidebar.update({ active: state.active });
+  if (Object.keys(state.active).some((id) => !sidebar.has(id))) sidebar.refresh(); // Started by Claude.
+  if (JSON.stringify(state.model) !== JSON.stringify(model)) {
+    if (state.model.state === "ready" && model.state !== "ready") hideNotice(); // Its problem is solved.
+    model = state.model;
+    drawModel();
+  }
+  if (model.state === "ready" && !state.search) offerSearchKey();
+}
+
+/** Once only. */
+function offerSearchKey() {
+  if (!composer.options.web || localStorage.getItem("search-offered")) return;
+  localStorage.setItem("search-offered", "yes");
+  notify("GitHub search is ready. General web search is basic until you add a free key.", "Add key", guard(addSearchKey));
+}
+
+function drawModel() {
+  const { state, name, detail } = model;
+  const title = { starting: "Loading…", ready: "Runs on this Mac. Click to switch." }[state] ?? detail;
+  chip("model", "chip", state === "missing" ? "No model" : name, null, title);
+  $("model").dataset.state = state;
+  if (state === "missing") notify(detail, "Add a model", guard(addModel));
+  if (state === "error") {
+    warn(detail, "Retry", async () => {
+      await api.restartModel();
+      refreshState();
+    });
+  }
+  drawContext();
+}
+
+async function openModelMenu() {
+  const { models } = await api.models();
+  openMenu($("model"), [
+    ...models.map(({ id, name, detail, chosen }) => ({
+      label: name, detail, checked: chosen,
+      action: guard(async () => {
+        if (chosen) return;
+        await api.switchModel(id);
+        await refreshState();
+      }),
+    })),
+    { label: "Add a model…", action: guard(addModel) },
+  ]);
+}
+
+/** Checked on Hugging Face in December 2026: they fit a 64 GB Mac and llama.cpp runs them. */
+const SUGGESTIONS = [
+  ["Muse Glimmer 1.5 30B", "16 GB. Meta’s newest, good at code and images, probably slower than Qwen.", "unsloth/Muse-Glimmer-1.5-30B-GGUF"],
+  ["Gemma 4 26B", "17 GB. Google’s, half the size of Qwen and probably about as fast.", "unsloth/gemma-4-26B-A4B-it-GGUF"],
+  ["gpt-oss 20B", "12 GB. OpenAI’s, small and quick, text only.", "ggml-org/gpt-oss-20b-GGUF"],
+  ["Qwen4 35B (official)", "35 GB. The one you have, before its refusals were removed.", "unsloth/Qwen4-35B-A3B-GGUF"],
+];
+
+function addModel() {
+  return tell({
+    label: "Add a model",
+    body: [
+      el("p", {}, "Download a Q4 .gguf file, and its “mmproj” file if you want it to see images. Put them together in a new folder inside the models folder, and it appears in the menu."),
+      el("ul", {}, ...SUGGESTIONS.map(([name, detail, page]) =>
+        el("li", {}, el("a", { href: `https://huggingface.co/${page}/tree/main`, target: "_blank" }, name), el("small", {}, detail)))),
+    ],
+    confirm: "Open models folder",
+    action: guard(api.showModelsFolder),
+  });
+}
+
+/** Poll quickly while something is changing, slowly otherwise. */
+async function keepCurrent() {
+  await refreshState();
+  const lively = model.state === "starting" || Object.keys(sidebar.active).length;
+  setTimeout(keepCurrent, document.hidden ? 5000 : lively ? 700 : 3000);
+}
+
+// -- Welcome, shortcuts, start-up ----------------------------------------------
+
+function drawWelcome() {
+  const starter = (iconName, title, detail, action) =>
+    el("li", {}, el("button", { type: "button", onclick: action }, icon(iconName),
+      el("div", {}, title, " ", el("span", {}, detail))));
+  $("welcome").append(
+    el("h2", {}, "What are you working on?"),
+    el("p", {}, "Everything runs on this Mac. Only web and GitHub searches leave it."),
+    el("ul", {},
+      starter("folder", "Open a folder", "to read, edit and run a project", () => composer.pickFolder()),
+      starter("image", "Add an image", "to ask about a screenshot or photo", () => $("file").click()),
+      starter("code", "Find what already exists", "on GitHub and the web", guard(async () => {
+        await setOptions({ web: true });
+        composer.edit("Find the best public GitHub projects for ");
+      }))));
+}
+
+function showSidebar(shown) {
+  document.body.classList.toggle("no-sidebar", !shown);
+}
+
+function toggleSidebar() {
+  const shown = document.body.classList.contains("no-sidebar");
+  showSidebar(shown);
+  if (!narrow.matches) localStorage.setItem("sidebar", shown ? "shown" : "hidden");
+}
+
+const restoreSidebar = () => showSidebar(!narrow.matches && localStorage.getItem("sidebar") !== "hidden");
+narrow.addEventListener("change", restoreSidebar);
+
+const shortcuts = {
+  "meta+n": () => open(null),
+  "meta+k": () => {
+    showSidebar(true);
+    $("search").select();
+  },
+  "ctrl+meta+s": toggleSidebar,
+  Escape: () => live && api.stop(chat.id),
+};
+
+document.addEventListener("keydown", (event) => {
+  const keys = [event.ctrlKey && "ctrl", event.metaKey && "meta", event.key].filter(Boolean).join("+");
+  if (!shortcuts[keys] || event.isComposing) return;
+  if (keys === "Escape" && (isMenuOpen() || $("dialog").open || document.activeElement === $("search"))) return;
+  event.preventDefault();
+  shortcuts[keys]();
+});
+
+for (const [id, name, action] of [
+  ["hide-sidebar", "sidebar", toggleSidebar],
+  ["show-sidebar", "sidebar", toggleSidebar],
+  ["new-chat", "compose", () => open(null)],
+  ["chat-menu", "more", openChatMenu],
+  ["to-bottom", "arrowDown", () => follower.toBottom()],
+]) {
+  dress($(id), name);
+  $(id).addEventListener("click", action);
+}
+$("model").addEventListener("click", guard(openModelMenu));
+$("title").addEventListener("dblclick", () => chat && rename());
+
+/** What the Mac app's menus call. */
+window.localChat = {
+  newChat: shortcuts["meta+n"],
+  search: shortcuts["meta+k"],
+  toggleSidebar,
+  addSearchKey: guard(addSearchKey),
+  isReplying: async () => Object.keys((await api.state()).active).length > 0,
+};
+
+restoreSidebar();
+drawWelcome();
+await sidebar.refresh();
+const last = localStorage.getItem("open");
+await open(sidebar.chats.some(({ id }) => id === last) ? last : null);
+keepCurrent();
