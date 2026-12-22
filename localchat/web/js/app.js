@@ -13,12 +13,14 @@ import { Sidebar } from "./sidebar.js";
 
 const PAGE = 40; // Messages drawn at once; earlier ones load as you scroll up.
 const NEW = "new";
+const READ_AHEAD_AFTER = 700; // ms in a chat before the model reads it: not while you browse.
 const narrow = matchMedia("(max-width: 720px)");
 
 let chat = null; // The open chat, or null for a new one that is not saved yet.
 let live = null; // The reply being streamed into the open chat.
 let stopWatching = () => {};
 let firstShown = 0;
+let readAhead;
 let model = { state: "starting" };
 
 const remembered = {
@@ -94,6 +96,8 @@ async function open(id, found) {
   sidebar.update({ selected: id });
   if (narrow.matches) showSidebar(false);
   composer.prompt.focus();
+  clearTimeout(readAhead);
+  readAhead = setTimeout(() => id && !live && api.readAhead(id).catch(() => {}), READ_AHEAD_AFTER);
 }
 
 /** Draws the end of the chat, and as far back as `reach` or your last place in it. */

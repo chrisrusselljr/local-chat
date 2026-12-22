@@ -37,6 +37,8 @@ MAX_REPLY_TOKENS = 16384
 SYSTEM = """You are a helpful assistant running privately on the user's Mac. \
 Today is {today}. Answer directly and concisely in Markdown. \
 Put code in fenced blocks with a language. \
+Put a prompt or a file the user will copy in one block of its own, fenced with four \
+backticks, however short it is. \
 Write maths in plain text with Unicode symbols, never LaTeX."""
 
 TOOL_GUIDE = """
@@ -143,8 +145,12 @@ class History:
         if used < self.budget * TIDY_AT:
             return
         self._make_room(messages, used, cancel, on_status=lambda text: None)
-        warm_up = self._request(messages) | self.without_thinking | {"max_tokens": 1}
-        self.model.complete(warm_up, cancel)
+        self.load(messages, cancel)
+
+    def load(self, messages: list, cancel: Cancel) -> None:
+        """Have the model read the chat, so that the next message is quick."""
+        request = self._request(messages) | self.without_thinking | {"max_tokens": 1}
+        self.model.complete(request, cancel)
 
     def aside(self, messages: list, text: str, room: int, cancel: Cancel) -> str:
         """Ask something that will not be part of the chat, reusing what is cached.

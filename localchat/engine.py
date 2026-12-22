@@ -75,6 +75,7 @@ class Engine:
         self.turn = threading.Lock()
         self._tidying = Cancel()
         self._tidy_lock = threading.Lock()
+        self._loaded = ""  # The chat the model has read most recently.
         self._replies: dict[str, Reply] = {}
         self._lock = threading.RLock()
         self._closing = False
@@ -144,20 +145,40 @@ class Engine:
         return self._answer(reply.chat_id, waiting[0]) | {"queue": waiting[1:]}
 
     def _tidy(self, reply: Reply) -> None:
-        """Shorten a long chat while nobody is waiting. Any new message comes first."""
-        if reply.message["meta"].get("status") != "done" or not self.turn.acquire(
-            blocking=False
-        ):
-            return
-        try:
-            with self._tidy_lock:
-                self._tidying = Cancel()
-                messages = self.store.messages(reply.chat_id)
-                reply.history.tidy(messages, self._tidying)
-        except (Cancelled, ModelError, NotFound):
-            pass  # It is done when the space is needed instead.
-        finally:
-            self.turn.release()
+        """Shorten a long chat while nobody is waiting."""
+        if reply.message["meta"].get("status") == "done":
+            self._in_the_background(reply.chat_id, reply.history.tidy)
+
+    def read_ahead(self, chat_id: str) -> None:
+        """You opened this chat: have the model read it before you write. After a
+        restart, 20,000 tokens would keep you waiting for a minute."""
+        if chat_id != self._loaded and self.store.messages(chat_id):
+            work = self.prepare(chat_id).history.load
+            threading.Thread(
+                target=self._in_the_background, args=(chat_id, work), daemon=True
+            ).start()
+
+    def reading(self, chat_id: str) -> None:
+        self._loaded = chat_id
+
+    def _in_the_background(self, chat_id: str, work) -> None:
+        """Do this if the model is free. Any message comes first."""
+        self._tidying.set()
+        with self._tidy_lock:
+            self._tidying = cancel = Cancel()
+            try:
+                while self.model.status()["state"] == "starting":
+                    cancel.check()
+                    time.sleep(0.2)
+                if not self.turn.acquire(blocking=False):
+                    return
+                try:
+                    work(self.store.messages(chat_id), cancel)
+                    self._loaded = chat_id
+                finally:
+                    self.turn.release()
+            except (Cancelled, ModelError, NotFound):
+                pass  # It happens when the message is sent instead.
 
     def reword(self, chat_id: str, words: str) -> str:
         """Make dictated words clear, or return them as they are if the model is busy."""
@@ -368,6 +389,7 @@ class Reply:
         messages = self.store.messages(self.chat_id)[:-1] + [self.message]
         for _ in range(MAX_STEPS):
             with self._model_turn():
+                self.engine.reading(self.chat_id)
                 self._say("Thinking" if thinking else "Reading")
                 request = self.history.request(messages, self.cancel, self._say)
                 request["reasoning_effort"] = self.history.effort

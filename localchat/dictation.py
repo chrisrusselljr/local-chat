@@ -15,14 +15,15 @@ or act on it yet. Rewrite it as the message they would have typed with care:
 
 - Keep every request, question, condition, name, number and example. Add nothing: no \
 new requirements, no guesses, no advice.
-- Drop filler such as “um”, “like” and “you know”, false starts and repetition. When \
-they correct themselves, keep only the correction.
+- Drop filler such as “um”, “like” and “you know”, false starts and repetition.
+- When they correct themselves, what they said last counts. “On Monday, no sorry, on \
+Tuesday” becomes “on Tuesday”.
 - Fix words that were misheard, using this conversation for names and technical terms.
-- Stay in their voice, speaking to you as “you”.
+- Stay in their voice, speaking to you as “you”, with normal capitals and punctuation.
 - Say what they want first, then the details. Use a short list only for three or more \
 separate requests. A short message stays one line.
 
-Return only the rewritten message, without quotes or comments.
+Return only the message itself: no label, quotes or comments.
 
 Dictated words:
 """
@@ -30,7 +31,9 @@ Dictated words:
 
 def reword(history: History, messages: list, words: str, cancel: Cancel) -> str:
     """The clearer message, or the same words when that did not work out."""
-    return history.aside(messages, REWORD + words, _room(words), cancel) or words
+    return _checked(
+        history.aside(messages, REWORD + words, _room(words), cancel), words
+    )
 
 
 def reword_alone(model: Model, words: str, cancel: Cancel) -> str:
@@ -40,7 +43,12 @@ def reword_alone(model: Model, words: str, cancel: Cancel) -> str:
         "max_tokens": _room(words),
         "reasoning_effort": "none",
     }
-    return model.complete(request | PRECISE, cancel) or words
+    return _checked(model.complete(request | PRECISE, cancel), words)
+
+
+def _checked(answer: str, words: str) -> str:
+    """Rewording makes things shorter. If it grew, the model added something."""
+    return answer if 0 < len(answer) <= len(words) * 1.3 + 40 else words
 
 
 def _room(words: str) -> int:

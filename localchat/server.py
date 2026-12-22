@@ -105,6 +105,10 @@ class App:
             "active": self.engine.reply(chat_id) is not None,
         }
 
+    def read_ahead(self, request, chat_id) -> dict:
+        self.engine.read_ahead(chat_id)
+        return {}
+
     def update_chat(self, request, chat_id) -> dict:
         chat, body = self.store.chat(chat_id), request.body
         if "title" in body:
@@ -227,6 +231,7 @@ ROUTES = [
     ("GET", r"/api/shelf", App.shelf),
     ("DELETE", r"/api/shelf/(\w[\w-]*)", App.erase_chat),
     ("GET", r"/api/chats/(\w[\w-]*)", App.chat),
+    ("POST", r"/api/chats/(\w[\w-]*)/read-ahead", App.read_ahead),
     ("PATCH", r"/api/chats/(\w[\w-]*)", App.update_chat),
     ("DELETE", r"/api/chats/(\w[\w-]*)", App.delete_chat),
     ("POST", r"/api/chats/(\w[\w-]*)/restore", App.restore_chat),

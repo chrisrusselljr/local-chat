@@ -3,7 +3,8 @@
     python3 -B -m bench.dictation
 
 Each sample is a ramble as speech recognition writes it. The rewording must keep
-every fact, drop the filler, and not answer or invent. Uses the app's model.
+every fact, drop the filler, and not answer or invent. Each is tried three times. Uses
+the app's model.
 """
 
 from __future__ import annotations
@@ -104,7 +105,7 @@ def main() -> None:
             store.add_message(chat, "assistant", [{"type": "text", "text": answer}])
         history, messages = History(store, model, chat, [], "low"), store.messages(chat)
         right, times, before, after = 0, [], 0, 0
-        for words, must, must_not in SAMPLES:
+        for words, must, must_not in SAMPLES * 3:
 
             def ask(cancel, words=words):
                 clock = time.monotonic()
@@ -115,6 +116,8 @@ def main() -> None:
             problems = [f"lost {m}" for m in must if not re.search(m, text)]
             if must_not and re.search(must_not, text):
                 problems.append(f"has {must_not}")
+            if re.match(r"(?i)rewr|[\"“]|message:", text):
+                problems.append("label")
             if re.search(FILLER, text):
                 problems.append("filler")
             if len(text) > len(words) * 1.3 + 30:
@@ -122,13 +125,11 @@ def main() -> None:
             right += not problems
             times.append(seconds)
             before, after = before + len(words), after + len(text)
-            print(
-                f"  {'✓' if not problems else '✗ ' + ', '.join(problems)} {text!r}",
-                flush=True,
-            )
+            if problems:
+                print(f"  ✗ {', '.join(problems)}: {text!r}", flush=True)
     times.sort()
     print(
-        f"{right}/{len(SAMPLES)} right, {after / before:.0%} of the length, {times[len(times) // 2]:.1f} s each, {times[-1]:.1f} s at most"
+        f"{right}/{len(times)} right, {after / before:.0%} of the length, {times[len(times) // 2]:.1f} s each, {times[-1]:.1f} s at most"
     )
 
 

@@ -510,6 +510,7 @@ class InterfaceTest(ServerTestCase):
             Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => (copied = text) } });
             send("Go");
             await settled();
+            await pause(150);
             scroller.scrollTop -= 600;
             await pause(100);
             const copy = all(".code .copy")[1].getBoundingClientRect(), view = scroller.getBoundingClientRect();

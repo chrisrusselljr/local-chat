@@ -13,12 +13,14 @@ Each part stops when the one that started it goes away, so nothing is left runni
 | Path | What it does |
 |---|---|
 | `macos/main.swift` | Window, menus, folder and save panels, starting and stopping |
+| `macos/dictation.swift` | Speech to text, with the recogniser built into macOS |
 | `localchat/server.py` | HTTP API and static files, on 127.0.0.1 only |
 | `localchat/engine.py` | Runs a reply: generate, use tools, repeat |
 | `localchat/history.py` | Fits a conversation into the model's context |
 | `localchat/model.py` | Starts llama-server and talks to it |
 | `localchat/library.py` | Which models are installed, and which is chosen |
 | `localchat/store.py` | Chats in one SQLite file |
+| `localchat/dictation.py` | Rewords dictated speech into a clear message |
 | `localchat/tools/` | Files, commands, web, GitHub, checklist |
 | `localchat/mcp.py` | Lets Claude ask the local model |
 | `localchat/web/` | The interface |
@@ -47,6 +49,22 @@ prompt to stay identical. That shapes the whole of `history.py`:
 - The summary is requested at the end of the conversation that is already cached.
 - It happens between messages, once a chat is three-quarters full, and the shorter chat
   is loaded in advance. A new message always interrupts it.
+
+- An opened chat is read ahead, so the first message after a restart does not wait for it.
+- Side questions, such as the summary or rewording what you dictated, are also asked at
+  the end of the cached chat.
+
+**The queue belongs to the chat, not the page.** Messages sent during a reply are stored
+with the chat, and the server starts the next one itself. They survive a refresh and are
+answered while you look elsewhere. After a Stop or an error they come back to the message
+box, because the plan has probably changed.
+
+**The page is patched, never rebuilt.** While a reply streams in, only what differs is
+changed (`patch.js`), so selecting, scrolling a wide line and pressing Copy keep working.
+Finished blocks are not touched again. Scrolling up lets go of the end at once.
+
+**A prompt can hold code.** Models put a prompt in ``` and use ``` inside it. Read
+strictly, that ends the block early. `fence.js` lets blocks of prose hold blocks of code.
 
 **Small models need guard rails, not more prompting.** Repeating an identical look-up is
 refused, thinking has a token limit, and a reply stops after 50 steps.

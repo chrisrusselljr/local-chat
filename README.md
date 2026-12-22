@@ -8,7 +8,12 @@ from an icon, works offline, and keeps every chat on your Mac.
 | ![A coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![An email draft with a list and a table, in light mode](docs/images/chat.png) |
 
 - **Chat that is easy to reuse.** Copy gives you the answer alone: formatted in Mail,
-  Docs and Notes, clean text in Messages, columns in a spreadsheet.
+  Docs and Notes, clean text in Messages, columns in a spreadsheet. A prompt it writes
+  for another assistant copies in one piece, Markdown and code blocks included.
+- **Say it instead.** Dictate, and the model turns your ramble into a clear message for
+  you to check. macOS does the listening, on this Mac.
+- **Keep typing while it answers.** Messages queue up, in several chats at once, and an
+  urgent one can go first.
 - **You always see what it is doing.** A checklist for bigger jobs, one line per step,
   and its thinking, folded away until you want it.
 - **Works on your files.** Open a folder and it can read, edit and run a project. Every
@@ -16,7 +21,10 @@ from an icon, works offline, and keeps every chat on your Mac.
 - **Knows what already exists.** Searches GitHub and the web, reads the actual code and
   pages, and links its sources. GitHub access is read-only.
 - **Long conversations.** When a chat gets long, it is condensed between messages, so
-  you rarely wait and decisions are not forgotten.
+  you rarely wait and decisions are not forgotten. Come back later and you are where you
+  stopped reading.
+- **A tidy history.** Archive what is done, search everything, and get a deleted chat
+  back for 30 days.
 - **Your choice of model and effort.** Switch models from the message box. Pick Fast,
   Balanced or Deep.
 - **Claude can call it.** Ask Claude to use your local model, and the exchange shows up
@@ -52,7 +60,12 @@ For GitHub search, sign in once with `gh auth login`. For better web search, cho
 | ⌘N | New chat |
 | ⌘K | Search chats |
 | ⌃⌘S | Show or hide the sidebar |
-| ↩ / ⇧↩ | Send / new line. Sending during a reply queues the message |
+| ↩ / ⇧↩ | Send / new line. During a reply, the message waits its turn |
+| ⌘↩ | Send now: the reply stops, keeps what it wrote, and yours is answered |
+| ⌘D | Dictate. Right-click the microphone to keep your exact words |
+| ⇧⌘C | Copy the last code block, or the last reply as Markdown |
+| ⌃⌘A | Archive the chat |
+| ⌘-click, ⇧-click | Choose several chats to archive or delete |
 | ↑ in an empty box | Edit your last message |
 | Esc | Stop the reply |
 
@@ -67,8 +80,12 @@ switch **Web** off. Commands you approve run as you, without a sandbox.
 
 ```bash
 make dev    # run from source at http://127.0.0.1:8091, with separate data
-make test   # about 6 seconds; no model needed
+make test   # about 10 seconds; no model needed
 ```
+
+`bench/` measures what tests cannot: what a very long chat remembers, how steady the page
+is while text streams in, and whether dictation keeps your meaning. Each file says how to
+run it.
 
 There are no packages to install: the server uses Python's standard library, the
 interface is plain JavaScript, and the window is one Swift file.

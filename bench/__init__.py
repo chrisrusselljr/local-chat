@@ -7,6 +7,7 @@ while, and let go of it the moment somebody does.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import urllib.request
@@ -14,7 +15,8 @@ import urllib.request
 from localchat import config
 from localchat.model import Cancel, Cancelled, Model
 
-QUIET = 90  # Seconds without a reply in the app before a measurement may start.
+# Seconds without a reply in the app before a measurement may start.
+QUIET = int(os.environ.get("QUIET", 90))
 
 
 def attach() -> Model:

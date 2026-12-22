@@ -27,6 +27,7 @@ export const api = {
   eraseChat: (id) => call("DELETE", `/shelf/${id}`),
   createChat: (options) => call("POST", "/chats", options),
   chat: (id) => call("GET", `/chats/${id}`),
+  readAhead: (id) => call("POST", `/chats/${id}/read-ahead`),
   updateChat: (id, changes) => call("PATCH", `/chats/${id}`, changes),
   deleteChat: (id) => call("DELETE", `/chats/${id}`),
   restoreChat: (id) => call("POST", `/chats/${id}/restore`),

@@ -112,6 +112,23 @@ class ReplyTest(TestCase):
         self.assertEqual(engine.store.messages(chat), before)
         self.assertEqual(engine.reword("", "um fix it"), "Fix the failing test.")
 
+    def test_a_rewording_that_adds_something_is_not_used(self):
+        engine, _ = self.engine()
+        engine.model.complete = lambda request, cancel: "Yes. " * 40
+        self.assertEqual(engine.reword("", "um yes"), "um yes")
+
+    def test_an_opened_chat_is_read_ahead_once(self):
+        engine, chat = self.engine()
+        engine.store.add_message(chat, "user", [{"type": "text", "text": "Hi"}])
+        for _ in range(2):
+            engine.read_ahead(chat)
+            time.sleep(0.1)
+        self.assertEqual(engine.model.warmed_up, 1)
+        other = engine.store.create_chat()["id"]
+        engine.read_ahead(other)  # Nothing in it yet.
+        time.sleep(0.05)
+        self.assertEqual(engine.model.warmed_up, 1)
+
     def test_rewording_does_not_wait_for_another_reply(self):
         engine, chat = self.engine(unfinished("Half"))
         self.queue_up(engine, chat, ("A", ""))
