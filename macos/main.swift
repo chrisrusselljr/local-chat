@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let bar = NSMenu()
         bar.addItem(menu("Local Chat", [
-            item("About Local Chat", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("About Local Chat", #selector(showAbout)),
             .separator(),
             item("Web Search Key…", #selector(addSearchKey)),
             item("Open Source Licences", #selector(showLicences)),
@@ -256,6 +256,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func resetZoom() { web.pageZoom = 1 }
     @objc private func zoomIn() { web.pageZoom = min(2, web.pageZoom + 0.1) }
     @objc private func zoomOut() { web.pageZoom = max(0.7, web.pageZoom - 0.1) }
+    @objc private func showAbout() {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let text: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+        ]
+        let credits = NSMutableAttributedString(string: "Made by ", attributes: text)
+        for (name, address) in [("Chris Russell Jr.", "https://www.chrisrusselljr.com"), ("X", "https://x.com/chrisrusselljr")] {
+            if name == "X" { credits.append(NSAttributedString(string: " · ", attributes: text)) }
+            credits.append(NSAttributedString(string: name, attributes: text.merging([.link: URL(string: address)!]) { $1 }))
+        }
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
     @objc private func showLicences() {
         NSWorkspace.shared.open(Bundle.main.resourceURL!.appendingPathComponent("Licences"))
     }

@@ -250,6 +250,12 @@ main {
   color: var(--muted);
 }
 
+#maker {
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 #welcome ul {
   display: grid;
   gap: 2px;

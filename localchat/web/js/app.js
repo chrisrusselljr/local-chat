@@ -693,7 +693,7 @@ const setup = new ModelPicker($("setup"), pickerEvents);
 /** Without a model, the welcome page is where you get one. */
 function drawSetup() {
   const missing = model.state === "missing";
-  $("setup").hidden = !missing;
+  $("setup").hidden = $("maker").hidden = !missing;
   $("starters").hidden = missing;
   $("welcome-title").textContent = missing ? "Welcome to Local Chat" : "What are you working on?";
   $("welcome-text").textContent = missing
