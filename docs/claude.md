@@ -31,4 +31,5 @@ Say it in your own words: “ask my local model to summarise this”. Claude get
 - `check_local_reply` collects an answer that took longer than 100 seconds.
 
 The app opens by itself if needed. Each exchange is a normal chat in its sidebar, and
-edits and commands still wait for your approval there. Claude cannot approve them.
+edits and commands wait for your approval there. Claude cannot approve them. The one
+exception is a chat you have set to **Doesn't ask**, for as long as it stays in that folder.

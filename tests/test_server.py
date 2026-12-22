@@ -134,3 +134,13 @@ class McpTest(ServerTestCase):
         for arguments in ({}, {"prompt": "x", "folder": "/nope"}):
             self.assertTrue(self.tool("ask_local_model", **arguments)[1])
         self.assertTrue(self.tool("nope")[1])
+
+    def test_claude_is_told_what_was_wrong_with_a_call(self):
+        for arguments, problem in (
+            ({"prompt": "Hi", "mood": "good"}, "no option called mood"),
+            ({}, "also needs: prompt"),
+        ):
+            params = {"name": "ask_local_model", "arguments": arguments}
+            result = mcp.handle("tools/call", params)
+            self.assertTrue(result["isError"])
+            self.assertIn(problem, result["content"][0]["text"])

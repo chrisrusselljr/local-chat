@@ -22,6 +22,8 @@ PROTOCOL = "2025-06-18"
 START_SECONDS = 60
 WAIT_SECONDS = 100  # Answer before clients give up on a slow tool call.
 
+EFFORT = {"fast": "off", "balanced": "brief", "deep": "deep"}  # As the app names them.
+
 TOOLS = [
     {
         "name": "ask_local_model",
@@ -49,7 +51,11 @@ TOOLS = [
                     "type": "boolean",
                     "description": "Allow web and GitHub search. Default false.",
                 },
-                "thinking": {"type": "string", "enum": ["off", "brief", "deep"]},
+                "effort": {
+                    "type": "string",
+                    "enum": list(EFFORT),
+                    "description": "How long it thinks first. Default balanced.",
+                },
             },
             "required": ["prompt"],
         },
@@ -110,7 +116,7 @@ def ensure_running() -> None:
 
 
 def ask_local_model(
-    prompt: str, chat_id: str = "", folder: str = "", web=None, thinking: str = ""
+    prompt: str, chat_id: str = "", folder: str = "", web=None, effort: str = ""
 ) -> str:
     ensure_running()
     options = {}
@@ -118,8 +124,8 @@ def ask_local_model(
         options["folder"] = folder
     if web is not None:
         options["web"] = web
-    if thinking:
-        options["thinking"] = thinking
+    if effort:
+        options["thinking"] = EFFORT.get(effort, "brief")
     if chat_id:
         if options:
             request("PATCH", f"/api/chats/{chat_id}", {"options": options})
@@ -175,14 +181,23 @@ def handle(method: str, params: dict) -> dict:
 def _call(name: str, arguments: dict) -> dict:
     tools = {tool.__name__: tool for tool in (ask_local_model, check_local_reply)}
     try:
-        if name not in tools:
-            raise Failure(f"Unknown tool: {name}")
+        _check(name, arguments)
         text, failed = tools[name](**arguments), False
-    except (Failure, TypeError) as error:
+    except Failure as error:
         text, failed = str(error), True
     except ConnectionError:
         text, failed = "Local Chat was closed. Try again to reopen it.", True
     return {"content": [{"type": "text", "text": text}], "isError": failed}
+
+
+def _check(name: str, arguments: dict) -> None:
+    schema = next((t["inputSchema"] for t in TOOLS if t["name"] == name), None)
+    if not schema:
+        raise Failure(f"Unknown tool: {name}")
+    if unknown := arguments.keys() - schema["properties"]:
+        raise Failure(f"{name} has no option called {', '.join(sorted(unknown))}.")
+    if missing := set(schema["required"]) - arguments.keys():
+        raise Failure(f"{name} also needs: {', '.join(sorted(missing))}.")
 
 
 def main() -> None:
@@ -203,9 +218,8 @@ def main() -> None:
             message = json.loads(line)
         except ValueError:
             continue
-        if (
-            isinstance(message, dict) and "id" in message and "method" in message
-        ):  # Otherwise a notification.
+        # Without an id it is a notification, which gets no answer.
+        if isinstance(message, dict) and {"id", "method"} <= message.keys():
             workers.append(threading.Thread(target=answer, args=(message,)))
             workers[-1].start()
     for worker in workers:
