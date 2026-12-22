@@ -8,9 +8,13 @@ subscription: you download a model once, and it is yours to use.
 [First steps](#first-steps) · [Shortcuts](#shortcuts) · [Privacy](#privacy) ·
 [Troubleshooting](#troubleshooting) · [Work on it](#work-on-it)
 
+![Local Chat plans a bug fix, asks before it edits and runs the tests](docs/images/demo.webp)
+
+*A real task on a small demo project, sped up, with the waits shortened.*
+
 | Working on a project | Writing something to paste |
 |---|---|
-| ![A coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![An email draft with a list and a table, in light mode](docs/images/chat.png) |
+| ![A finished coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![An email with a table, in light mode](docs/images/chat.png) |
 
 ## What it is for
 

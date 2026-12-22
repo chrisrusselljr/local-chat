@@ -623,7 +623,7 @@ async function openModelMenu() {
 /** Checked on Hugging Face in December 2026: they fit a 64 GB Mac and llama.cpp runs them. */
 const SUGGESTIONS = [
   ["Muse Glimmer 1.5 30B", "16 GB. Meta’s newest, good at code and images, probably slower than Qwen.", "unsloth/Muse-Glimmer-1.5-30B-GGUF"],
-  ["Inkling 2 Mini Uncensored", "17 GB. Half the size of Qwen, sees images, seldom refuses.", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF"],
+  ["Inkling 2 Mini Uncensored", "17 GB. Half the size of Qwen but slower. Sees images, seldom refuses.", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF"],
   ["gpt-oss 20B", "12 GB. OpenAI’s, small and quick, text only.", "ggml-org/gpt-oss-20b-GGUF"],
   ["Qwen4 35B (official)", "35 GB. A strong all-rounder that sees images.", "unsloth/Qwen4-35B-A3B-GGUF"],
 ];

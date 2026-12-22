@@ -16,6 +16,11 @@
   transition: opacity 0.12s;
 }
 
+/* Line the first button's words up with the reply. */
+.assistant .actions {
+  margin: 6px 0 0 -8px;
+}
+
 .message:hover .actions,
 .message .actions:focus-within,
 .assistant:last-child .actions {
