@@ -49,7 +49,6 @@ prompt to stay identical. That shapes the whole of `history.py`:
 - The summary is requested at the end of the conversation that is already cached.
 - It happens between messages, once a chat is three-quarters full, and the shorter chat
   is loaded in advance. A new message always interrupts it.
-
 - An opened chat is read ahead, so the first message after a restart does not wait for it.
 - Side questions, such as the summary or rewording what you dictated, are also asked at
   the end of the cached chat.

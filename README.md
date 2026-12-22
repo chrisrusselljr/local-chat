@@ -1,11 +1,29 @@
 # Local Chat
 
 A Mac app for chatting with a language model that runs on your own computer. It opens
-from an icon, works offline, and keeps every chat on your Mac.
+from an icon, works offline, and keeps every chat on your Mac. There is no account and no
+subscription: you download a model once, and it is yours to use.
+
+[What it is for](#what-it-is-for) · [Features](#features) · [Install](#install) ·
+[First steps](#first-steps) · [Shortcuts](#shortcuts) · [Privacy](#privacy) ·
+[Troubleshooting](#troubleshooting) · [Work on it](#work-on-it)
 
 | Working on a project | Writing something to paste |
 |---|---|
 | ![A coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![An email draft with a list and a table, in light mode](docs/images/chat.png) |
+
+## What it is for
+
+- **Writing you will paste somewhere else:** emails, notes, and prompts for other
+  assistants.
+- **Private questions** about text, screenshots and files you would rather not upload.
+- **Small coding jobs** in a folder on your Mac, where you approve each change.
+- **Finding what already exists** on GitHub and the web before you build it.
+
+A model that fits on a laptop is less capable than the largest hosted ones, and it can be
+wrong. Check facts that matter, and read a command before you approve it.
+
+## Features
 
 - **Chat that is easy to reuse.** Copy gives you the answer alone: formatted in Mail,
   Docs and Notes, clean text in Messages, columns in a spreadsheet. A prompt it writes
@@ -33,7 +51,9 @@ from an icon, works offline, and keeps every chat on your Mac.
 ## Install
 
 You need an Apple silicon Mac with macOS 13 or newer, [Homebrew](https://brew.sh), and
-Apple's command line tools (`xcode-select --install`).
+Apple's command line tools (`xcode-select --install`). The model has to fit in memory with
+room to spare: it has been used on a Mac with 64 GB, with models of 17 to 36 GB. With less
+memory, choose a smaller one.
 
 1. Install what it runs on. `gh` is optional and adds GitHub search.
 
@@ -41,7 +61,7 @@ Apple's command line tools (`xcode-select --install`).
    brew install llama.cpp python gh
    ```
 
-2. Build the app and put it in Applications.
+2. In a copy of this repository, build the app and put it in Applications.
 
    ```bash
    make install
@@ -52,6 +72,19 @@ Apple's command line tools (`xcode-select --install`).
 
 For GitHub search, sign in once with `gh auth login`. For better web search, choose
 **Local Chat › Web Search Key…** and paste a free [Tavily](https://app.tavily.com) key.
+
+## First steps
+
+1. **Ask something.** Type and press ↩. The first answer after opening the app takes
+   longer, while the model loads.
+2. **Take the answer with you.** **Copy** keeps the formatting, and **Copy Markdown** gives
+   you the source. A code block has its own Copy button.
+3. **Work on a project.** Choose **Folder**, pick one, and ask for a change. You see the
+   diff before anything is saved.
+4. **Pick the effort.** Fast answers straight away, Balanced thinks for a moment, and Deep
+   is for hard problems.
+5. **Tidy up.** Point at a chat to archive or delete it. Both are kept under **Archived and
+   deleted**, deleted ones for 30 days.
 
 ## Shortcuts
 
@@ -76,6 +109,16 @@ Chat`, readable only by your account. The app listens only on your Mac and refus
 requests from websites. Only searches and the pages it opens leave the Mac, and you can
 switch **Web** off. Commands you approve run as you, without a sandbox.
 
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| “No model” | Put a `.gguf` file in the models folder: see [Models](docs/models.md) |
+| The model does not start | Run `brew upgrade llama.cpp`, as new models need a recent version, then press **Retry** |
+| The Mac feels slow | Quit the app or switch to a smaller model. The model also leaves memory after 10 idle minutes |
+| The image button is greyed out | The model needs its `mmproj` file next to it to see images |
+| GitHub search does not work | Run `gh auth login` in Terminal |
+
 ## Work on it
 
 ```bash
@@ -88,5 +131,5 @@ is while text streams in, and whether dictation keeps your meaning. Each file sa
 run it.
 
 There are no packages to install: the server uses Python's standard library, the
-interface is plain JavaScript, and the window is one Swift file.
+interface is plain JavaScript, and the window is a small Swift program.
 [How it works](docs/architecture.md) explains the parts and the decisions behind them.

@@ -5,8 +5,8 @@
 Plays a scripted conversation of about 35,000 tokens per round into a temporary
 chat, condensing it exactly as the app does, then asks about facts mentioned
 along the way. A smaller --context shortens the pasted text to match, so the chat
-is condensed just as often in a fraction of the time. Needs Local Chat to be open, and uses its model. Your chats are
-not touched.
+is condensed just as often in a fraction of the time. Needs Local Chat to be open, and
+uses its model. Your chats are not touched.
 """
 
 from __future__ import annotations
