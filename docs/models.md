@@ -9,8 +9,9 @@ Local Chat runs any chat model in GGUF format that your version of llama.cpp sup
    also get the file whose name starts with `mmproj`.
 3. Choose **Open models folder**, make a folder there, and put the files in it.
 
-It appears in the menu the next time you open it. Switching takes from a few seconds to
-about 15, and one model is in memory at a time. After 10 idle minutes its memory is freed, and it returns when you start typing.
+It appears in the menu the next time you open it. One model is in memory at a time, and
+switching between the two large ones below took 12 to 17 seconds. After 10 idle minutes
+the model leaves memory. It returns when you start typing.
 
 ## Which one
 
@@ -22,11 +23,10 @@ memory with room to spare: on a 64 GB Mac, stay under about 40 GB.
 | [Qwen4 35B A3B Uncensored](https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF) | 36 GB | Apache 2.0 | What this app was tuned and tested with. Sees images |
 | [Qwen4 35B A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) | 35 GB | Apache 2.0 | The original, which refuses more |
 | [Muse Glimmer 1.5 30B](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF) | 16 GB | Apache 2.0 | Meta's newest. Sees images. All 30B are used for every word, so expect it to be slower |
-| [Gemma 4 26B A4B](https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF) | 17 GB | Apache 2.0 | Google's, from April. Sees images. Similar design to Qwen |
+| [Gemma 4 26B A4B](https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF) | 17 GB | Apache 2.0 | Google's, from April. Half the size of Qwen, about as fast here, and tested for chat, prompts, dictation and GitHub search |
 | [gpt-oss 20B](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF) | 12 GB | Apache 2.0 | OpenAI's. Text only, for Macs with less memory |
 
-Only the first has been tested in this app at full size. Switching was tested with
-smaller Qwen models.
+Qwen4 35B Uncensored and Gemma 4 26B have been tested in this app. The others have not.
 
 Popular models that do **not** fit in 64 GB: GLM 5.3 Flash (over 150 GB) and DeepSeek
 V4.1 Flash (over 200 GB). Mistral 5 Nano (53 GB) loads only with everything else closed.
