@@ -49,7 +49,9 @@ await until(() => $("#model").textContent);
 @unittest.skipUnless(
     platform.system() == "Darwin" and shutil.which("swiftc"), "needs a Mac with Swift"
 )
-class InterfaceTest(ServerTestCase):
+class PageTestCase(ServerTestCase):
+    """Runs scripts in the real interface, in the web engine the app uses."""
+
     @classmethod
     def setUpClass(cls) -> None:
         source = ROOT / "tests/ui/webview.swift"
@@ -71,6 +73,8 @@ class InterfaceTest(ServerTestCase):
             )
         self.assertEqual(result.returncode, 0, result.stdout)
 
+
+class InterfaceTest(PageTestCase):
     def test_a_reply_appears_with_its_thinking_and_the_chat_is_listed(self):
         self.model.steps = [think("Let me see.") + say("Hello **you**")]
         self.check(

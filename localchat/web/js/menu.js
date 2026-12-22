@@ -29,7 +29,7 @@ export function openMenu(anchor, items) {
   (menu.querySelector("[aria-checked=true]") ?? menu.firstElementChild).focus();
 }
 
-export function closeMenu(focus = opener) {
+function closeMenu(focus = opener) {
   if (menu.hidden) return;
   menu.hidden = true;
   focus?.focus();

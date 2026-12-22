@@ -71,7 +71,7 @@ function portable(root) {
 }
 
 /** Readable plain text: bullets, numbers, untouched code, tab-separated tables. */
-export const toText = (root) => blocks(root).join("\n\n");
+const toText = (root) => blocks(root).join("\n\n");
 
 const isBlock = (node) => /^(ARTICLE|BLOCKQUOTE|DIV|H[1-6]|HR|LI|OL|P|PRE|SECTION|TABLE|UL)$/.test(node.nodeName);
 

@@ -289,7 +289,7 @@ function preview({ name, detail }) {
     ...detail.split("\n").map((line) => el("span", { class: kinds[line[0]] }, line)));
 }
 
-export function duration(seconds) {
+function duration(seconds) {
   if (seconds < 10) return `${Number(seconds).toFixed(1)}s`;
   if (seconds < 60) return `${Math.round(seconds)}s`;
   return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;

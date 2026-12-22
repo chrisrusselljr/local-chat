@@ -623,9 +623,9 @@ async function openModelMenu() {
 /** Checked on Hugging Face in December 2026: they fit a 64 GB Mac and llama.cpp runs them. */
 const SUGGESTIONS = [
   ["Muse Glimmer 1.5 30B", "16 GB. Meta’s newest, good at code and images, probably slower than Qwen.", "unsloth/Muse-Glimmer-1.5-30B-GGUF"],
-  ["Gemma 4 26B", "17 GB. Google’s, half the size of Qwen and about as fast.", "unsloth/gemma-4-26B-A4B-it-GGUF"],
+  ["Inkling 2 Mini Uncensored", "17 GB. Half the size of Qwen, sees images, seldom refuses.", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF"],
   ["gpt-oss 20B", "12 GB. OpenAI’s, small and quick, text only.", "ggml-org/gpt-oss-20b-GGUF"],
-  ["Qwen4 35B (official)", "35 GB. The one you have, before its refusals were removed.", "unsloth/Qwen4-35B-A3B-GGUF"],
+  ["Qwen4 35B (official)", "35 GB. A strong all-rounder that sees images.", "unsloth/Qwen4-35B-A3B-GGUF"],
 ];
 
 function addModel() {
@@ -659,7 +659,8 @@ function drawWelcome() {
     el("p", {}, "Everything runs on this Mac. Only web and GitHub searches leave it."),
     el("ul", {},
       starter("folder", "Open a folder", "to read, edit and run a project", () => composer.pickFolder()),
-      starter("image", "Add an image", "to ask about a screenshot or photo", () => $("file").click()),
+      starter("image", "Add an image", "to ask about a screenshot or photo", () =>
+        $("attach").disabled ? notify($("attach").title) : $("file").click()),
       starter("code", "Find what already exists", "on GitHub and the web", guard(async () => {
         await setOptions({ web: true });
         composer.edit("Find the best public GitHub projects for ");
