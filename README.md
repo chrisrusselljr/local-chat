@@ -1,11 +1,16 @@
 # Local Chat
 
-**Chat with an uncensored model on your own Mac.** Local Chat suggests one that fits your
-Mac, downloads it when you click, and keeps your chats on your computer. Free, no account,
-works offline.
+**A private local LLM for security testing and engineering work, on your own Mac.** It works
+next to Claude and other top models: they do the heavy lifting, and Local Chat takes the
+legitimate security work they decline and the code you want to keep to yourself. Your chats
+stay on your Mac. It is free, needs no account, and works offline.
 
 **[Download for Mac](https://github.com/chrisrusselljr/local-chat/releases/latest/download/Local-Chat.zip)**
 (30 MB) · then click **Download** next to the model, and chat. [Steps](#install)
+
+![Local Chat, a Mac app running a local LLM, plans a bug fix, asks before it edits and runs the tests](docs/images/demo.webp)
+
+*A real task on a small demo project. It took 73 seconds, and is replayed here at an even pace.*
 
 ### What you need
 
@@ -13,8 +18,8 @@ works offline.
 |---|---|
 | **Mac** | Apple chip: M1 or newer. Check in the Apple menu › **About This Mac**, next to **Chip** |
 | **macOS** | 13 Ventura or newer |
-| **Memory** | 8 GB at least, for a small regular model. **16 GB or more for an uncensored one** |
-| **Free disk space** | 9 GB for the small model, 15 to 42 GB for the uncensored ones |
+| **Memory** | 8 GB at least, for a small model. **16 GB or more for the recommended ones** |
+| **Free disk space** | 9 GB for the small model, 15 to 42 GB for the recommended ones |
 | **Internet** | To download the app and a model. After that only for searches, if you use them |
 
 **Does not work on** Intel Macs, Windows, Linux, iPhone or iPad. [Something else?](#something-else)
@@ -25,19 +30,19 @@ lists apps that do. Whether it will be *fast* depends on the chip:
 [Features](#features) · [First steps](#first-steps) · [Shortcuts](#shortcuts) ·
 [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Contribute](#contribute)
 
-![Local Chat plans a bug fix, asks before it edits and runs the tests](docs/images/demo.webp)
-
-*A real task on a small demo project. It took 73 seconds, and is replayed here at an even pace.*
-
 | Working on a project | Writing something to paste |
 |---|---|
 | ![A finished coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![A short email in a block with its own Copy button, in light mode](docs/images/chat.png) |
 
 ## What it is for
 
-- **Writing you will paste somewhere else:** emails, notes, and prompts for other
-  assistants.
-- **Private questions** about text, screenshots and files you would rather not upload.
+- **Security testing** of systems you own or are authorised to test. Hosted models often
+  decline these questions, even when the work is legitimate.
+- **Working with a larger model.** Claude can hand it work through
+  [MCP](docs/use-from-claude.md), and it writes prompts you can paste into any other.
+- **Writing you will paste somewhere else:** emails, notes and messages.
+- **Anything private.** Ask about text, screenshots and files you would rather not upload.
+  Nobody collects your chats.
 - **Small coding jobs** in a folder on your Mac, where you approve each change.
 - **Finding what already exists** on GitHub and the web before you build it.
 
@@ -181,7 +186,7 @@ These are good too, and some do more. Checked on their own pages in December 202
 
 | App | Download, needs | First model | Better when |
 |---|---|---|---|
-| **Local Chat** | 30 MB, Apple chip, macOS 13 | Uncensored, matched to your Mac | You want that ready-made, in a simple app |
+| **Local Chat** | 30 MB, Apple chip, macOS 13 | Suited to security testing, matched to your Mac | You want that ready-made, in a simple app |
 | [LM Studio](https://lmstudio.ai) | 702 MB, Apple chip, macOS 14 | You choose | You want many settings, or Windows and Linux. Closed source |
 | [Ollama](https://ollama.com) | 239 MB, macOS 14 | Regular or in the cloud | You have an **Intel Mac**, or connect other apps |
 | [Jan](https://jan.ai) | 116 MB, Apple chip, macOS 13.6 | Chosen for you | You want cloud models too, or Windows and Linux |
@@ -205,4 +210,4 @@ window is a small Swift program.
 
 [MIT](LICENSE). It includes [other open source projects](docs/third-party.md). Models are
 not included, and each has its own licence. What a model writes, and what you do with it,
-is up to you: an uncensored model rarely refuses, and it can be wrong.
+is up to you: the recommended models seldom decline a question, and they can be wrong.
