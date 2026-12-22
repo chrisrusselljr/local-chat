@@ -41,7 +41,7 @@ Apple's command line tools (`xcode-select --install`).
    brew install llama.cpp python gh
    ```
 
-2. Build the app, put it in Applications, and add a shortcut to the Desktop.
+2. Build the app and put it in Applications.
 
    ```bash
    make install

@@ -12,5 +12,5 @@ build/webview: tests/ui/webview.swift
 build: ## Build build/Local Chat.app
 	macos/build.sh
 
-install: ## Build, then install in /Applications with a Desktop shortcut
+install: ## Build, then install in /Applications
 	macos/build.sh --install

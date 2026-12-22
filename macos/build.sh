@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds "Local Chat.app" into build/. With --install, also copies it to
-# /Applications and puts a shortcut on the Desktop.
+# /Applications.
 set -euo pipefail
 cd "${0:A:h}/.."
 
@@ -26,6 +26,5 @@ if [[ "${1:-}" == --install ]]; then
   fi
   rm -rf "/Applications/Local Chat.app"
   ditto "$app" "/Applications/Local Chat.app"
-  ln -sfn "/Applications/Local Chat.app" "$HOME/Desktop/Local Chat"
-  echo "Installed in Applications, with a shortcut on the Desktop."
+  echo "Installed in Applications."
 fi
