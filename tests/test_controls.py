@@ -332,12 +332,15 @@ class GettingAModelTest(Clicking):
             equal($("#welcome-title").textContent, "Welcome to Local Chat");
             equal([$("#starters").hidden, $("#notice").hidden], [true, true]);
             equal(all("#setup .primary").length, 1);
+            equal(all("#maker a").map((link) => link.href), ["https://www.chrisrusselljr.com/", "https://x.com/chrisrusselljr"]);
+            equal($("#maker").getBoundingClientRect().height > 0, true, "who made it shows");
             $("#setup .primary").click();
             const bar = await until(() => $("#setup progress"));
             await until(() => bar.value > 0.2 && bar.value < 1, "progress moves");
             equal($("#setup .amount").textContent.endsWith("GB"), true);
             await until(() => $("#setup").hidden, "chat is ready");
             equal([$("#starters").hidden, $("#welcome-title").textContent], [false, "What are you working on?"]);
+            equal($("#maker").hidden, true, "and leaves once you can chat");
             equal([document.activeElement.id, $("#toast").hidden], ["prompt", true]);
         """
         )
