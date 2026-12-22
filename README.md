@@ -122,6 +122,7 @@ switch **Web** off. Commands you approve run as you, without a sandbox.
 | The Mac feels slow | Quit the app or switch to a smaller model. The model also leaves memory after 10 idle minutes |
 | The image button is greyed out | The model needs its `mmproj` file next to it to see images |
 | GitHub search does not work | Run `gh auth login` in Terminal |
+| GitHub asks to wait | It allows 10 code searches a minute. The app waits and tries again by itself |
 
 ## Work on it
 

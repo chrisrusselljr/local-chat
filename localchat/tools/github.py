@@ -6,10 +6,12 @@ Every request is a GET. Nothing here can change anything on GitHub.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -17,45 +19,88 @@ from . import Action, Context, Tool, ToolError, numbered_lines
 from .commands import login_path
 
 MAX_TREE = 400
+MAX_WAIT = 60  # Seconds to wait when GitHub has been asked too often.
+LIMITS = {"search/code": "code_search", "search/repositories": "search"}
+
+
+class TooOften(ToolError):
+    """GitHub allows 10 code searches and 30 other searches a minute."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+        super().__init__(
+            "GitHub has been asked too often. It answers again in about "
+            f"{max(1, round(seconds / 60))} min. Do not ask it again before then: "
+            "answer with what you have, and say what you could not check."
+        )
+
+
+class NotThere(ToolError):
+    pass
 
 
 def installed() -> bool:
     return shutil.which("gh", path=login_path()) is not None
 
 
-def _get(path: str, *headers: str, **params) -> dict | list:
+def _get(context: Context, path: str, *headers: str, **params) -> dict | list:
+    """Ask GitHub. If it wants a short break, take it and ask once more."""
+    try:
+        return _ask(path, *headers, **params)
+    except TooOften as limit:
+        if limit.seconds > MAX_WAIT:
+            raise
+        context.on_status(f"GitHub asks to wait {limit.seconds:.0f} seconds")
+        context.cancel.wait(limit.seconds)
+        return _ask(path, *headers, **params)
+
+
+def _ask(path: str, *headers: str, **params) -> dict | list:
     command = ["gh", "api", "--method", "GET", path]
     for header in headers:
         command += ["-H", header]
     for name, value in params.items():
         command += ["-f", f"{name}={value}"]
+    environment = {
+        "PATH": login_path(),
+        "HOME": str(Path.home()),
+        "GH_PROMPT_DISABLED": "1",
+    }
     try:
         result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                "PATH": login_path(),
-                "HOME": str(Path.home()),
-                "GH_PROMPT_DISABLED": "1",
-            },
+            command, capture_output=True, text=True, timeout=30, env=environment
         )
     except subprocess.TimeoutExpired:
         raise ToolError("GitHub took too long to answer.") from None
     if result.returncode:
-        raise ToolError(_explain(result.stderr))
+        raise _error(path, result.stderr)
     return json.loads(result.stdout)
 
 
-def _explain(message: str) -> str:
+def _error(path: str, message: str) -> ToolError:
     if "auth login" in message or "HTTP 401" in message:
-        return "GitHub is not signed in. The user can run “gh auth login” in Terminal."
-    if "rate limit" in message.lower():
-        return "GitHub's rate limit was reached. Wait a minute before searching again."
+        return ToolError(
+            "GitHub is not signed in. The user can run “gh auth login” in Terminal."
+        )
+    if "HTTP 429" in message or "rate limit" in message.lower():
+        return TooOften(_break(path, message))
     if "HTTP 404" in message:
-        return "Not found on GitHub. Check the repository name and path."
-    return f"GitHub: {message.strip()[:300]}"
+        return NotThere("Not found on GitHub. Check the repository name and path.")
+    if "error connecting" in message:
+        return ToolError("GitHub cannot be reached. Is this Mac online?")
+    return ToolError(f"GitHub: {message.strip()[:300]}")
+
+
+def _break(path: str, message: str) -> float:
+    """Seconds until it answers again: as it says, or else when the count restarts."""
+    if stated := re.search(r"try again in ([\d.]+)s", message):
+        return float(stated[1]) + 1
+    if path != "rate_limit":  # Asking for that is always free.
+        with contextlib.suppress(ToolError):
+            limit = _ask("rate_limit")["resources"][LIMITS.get(path, "core")]
+            if not limit["remaining"]:
+                return max(1, limit["reset"] - time.time() + 1)
+    return MAX_WAIT
 
 
 # -- Tools -------------------------------------------------------------------
@@ -67,8 +112,8 @@ def search_repositories(context: Context, query: str, sort: str = "") -> Action:
 
     def run() -> str:
         params = {"q": query, "per_page": 10} | ({"sort": sort} if sort else {})
-        found = _get("search/repositories", **params)
-        return "\n\n".join(map(_describe, found["items"])) or (
+        found = _get(context, "search/repositories", **params)["items"]
+        return "\n\n".join(map(_describe, found)) or (
             "No repositories matched. Use fewer, more general words."
         )
 
@@ -92,12 +137,13 @@ def _describe(repo: dict) -> str:
 def search_code(context: Context, query: str) -> Action:
     def run() -> str:
         found = _get(
+            context,
             "search/code",
             "Accept: application/vnd.github.text-match+json",
             q=query,
             per_page=12,
-        )
-        return "\n\n".join(map(_excerpt, found["items"])) or (
+        )["items"]
+        return "\n\n".join(map(_excerpt, found)) or (
             "No code matched. GitHub matches exact words; try one distinctive name."
         )
 
@@ -121,8 +167,8 @@ def read_repository(
 
     def run() -> str:
         if not path:
-            return _overview(repository)
-        entry = _get(f"repos/{repository}/contents/{quote(path)}")
+            return _overview(context, repository)
+        entry = _get(context, f"repos/{repository}/contents/{quote(path)}")
         if isinstance(entry, list):
             return "\n".join(
                 f"{item['name']}/" if item["type"] == "dir" else item["name"]
@@ -133,17 +179,19 @@ def read_repository(
     return Action(f"Read {repository}{f': {path}' if path else ''}", run)
 
 
-def _overview(repository: str) -> str:
+def _overview(context: Context, repository: str) -> str:
     """What the project is, every file it has, and its README."""
-    about = _describe(repo := _get(f"repos/{repository}"))
-    tree = _get(f"repos/{repository}/git/trees/{repo['default_branch']}", recursive=1)
+    about = _describe(repo := _get(context, f"repos/{repository}"))
+    tree = _get(
+        context, f"repos/{repository}/git/trees/{repo['default_branch']}", recursive=1
+    )
     files = [item["path"] for item in tree["tree"] if item["type"] == "blob"]
     if len(files) > MAX_TREE:  # Too many to list: show the top two levels instead.
         files = sorted({"/".join(f.split("/")[:2]) for f in files})[:MAX_TREE]
         files.append("[Large repository: only the top two levels are listed]")
     try:
-        readme = _decode(_get(f"repos/{repository}/readme"))[:7000]
-    except ToolError:
+        readme = _decode(_get(context, f"repos/{repository}/readme"))[:7000]
+    except NotThere:
         readme = "(none)"
     return f"{about}\n\nFiles:\n" + "\n".join(files) + f"\n\nREADME:\n{readme}"
 

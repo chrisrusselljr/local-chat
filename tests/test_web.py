@@ -1,11 +1,12 @@
 import base64
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from localchat import config
-from localchat.model import Cancel
+from localchat.model import Cancel, Cancelled
 from localchat.tools import Context, ToolError, github, web
 
 from .support import TestCase
@@ -111,10 +112,13 @@ class WebTest(TestCase):
 class GitHubTest(TestCase):
     def setUp(self) -> None:
         super().setUp()
+        path = patch.object(github, "login_path", lambda: "")  # It is remembered.
+        path.start()
+        self.addCleanup(path.stop)
         self.context = Context(None, Cancel())
 
     def read(self, answers: dict, *args) -> str:
-        with patch.object(github, "_get", lambda path, *_, **__: answers[path]):
+        with patch.object(github, "_get", lambda _, path, *__, **___: answers[path]):
             return github.read_repository(self.context, *args).run()
 
     def test_a_file_is_read_with_line_numbers(self):
@@ -128,9 +132,48 @@ class GitHubTest(TestCase):
             with self.assertRaises(ToolError):
                 github.read_repository(self.context, name, path)
 
+    def test_a_short_break_is_taken_and_a_long_one_is_explained(self):
+        said = []
+        self.context.on_status = said.append
+
+        def ask(*messages):
+            """GitHub refuses with each of these, and then finds nothing."""
+            answers = [Mock(returncode=1, stderr=message) for message in messages]
+            answers.append(Mock(returncode=0, stdout='{"items": []}'))
+            with patch.object(github.subprocess, "run", side_effect=answers):
+                return github.search_code(self.context, "x").run()
+
+        def too_soon(seconds):
+            return f"gh: try again in {seconds}s (HTTP 429)"
+
+        self.assertIn("No code matched", ask(too_soon(0.1)))
+        self.assertEqual(said, ["GitHub asks to wait 1 seconds"])
+        with self.assertRaisesRegex(ToolError, "about 10 min. Do not ask"):
+            ask(too_soon(600))
+        with self.assertRaises(github.TooOften):  # It still refuses: do not insist.
+            ask(too_soon(0.1), too_soon(0.1))
+        self.context.cancel.set()
+        with self.assertRaises(Cancelled):
+            ask(too_soon(30))
+
+    def test_the_break_lasts_until_the_count_restarts(self):
+        counts = {
+            "code_search": {"remaining": 0, "reset": time.time() + 20},
+            "core": {"remaining": 0, "reset": time.time() + 1200},
+            "search": {"remaining": 9, "reset": time.time() + 5},
+        }
+        refused = "gh: API rate limit exceeded for user (HTTP 403)"
+        with patch.object(github, "_ask", lambda path: {"resources": counts}):
+            for path, seconds in (
+                ("search/code", 21),
+                ("repos/o/r", 1201),
+                ("search/repositories", github.MAX_WAIT),  # Another kind of limit.
+            ):
+                self.assertAlmostEqual(github._break(path, refused), seconds, delta=1)
+
     def test_only_get_requests_are_made(self):
         with patch.object(github.subprocess, "run") as run:
             run.return_value.returncode, run.return_value.stdout = 0, "{}"
-            github._get("search/code", q="x")
+            github._ask("search/code", q="x")
         command = run.call_args[0][0]
         self.assertEqual(command[:4], ["gh", "api", "--method", "GET"])

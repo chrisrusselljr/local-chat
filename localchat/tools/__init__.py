@@ -26,6 +26,7 @@ class Context:
     folder: Path | None
     cancel: Cancel
     on_output: Callable[[str], None] = lambda text: None
+    on_status: Callable[[str], None] = lambda text: None  # Shown under the reply.
     plan: list[dict] = field(default_factory=list)
     seen: str = ""  # Everything the user and earlier tools said, to vet links.
 

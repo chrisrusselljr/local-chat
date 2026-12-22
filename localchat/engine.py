@@ -539,6 +539,7 @@ class Reply:
             folder,
             self.cancel,
             on_output=lambda text: self._append_output(part, text),
+            on_status=self._say,
             plan=self._plan,
             seen=_known_text(messages),
         )

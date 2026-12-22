@@ -64,6 +64,10 @@ class Cancel:
         if self:
             raise Cancelled
 
+    def wait(self, seconds: float) -> None:
+        if self._event.wait(seconds):
+            raise Cancelled
+
     def interrupts(self, callback) -> None:
         """Run `callback` on cancel; pass None once there is nothing to unblock."""
         with self._lock:
