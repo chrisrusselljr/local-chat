@@ -32,7 +32,14 @@ const follower = new Follower($("scroller"), $("thread"), {
   onRest: (place) => chat && places.set(chat.id, place),
 });
 
-const sidebar = new Sidebar({ onOpen: open, onDelete: remove });
+const sidebar = new Sidebar({
+  onOpen: open,
+  onArchive: guard(archive),
+  onUnarchive: guard((ids) => archive(ids, false)),
+  onDelete: guard(remove),
+  onRestore: guard(restore),
+  onErase: erase,
+});
 
 const composer = new Composer({
   onSend: guard(send),
@@ -329,16 +336,50 @@ async function setOptions(changes) {
   composer.setOptions(options);
 }
 
-async function remove(id) {
-  await api.deleteChat(id);
-  delete queued[id];
-  if (id === chat?.id) await open(null);
-  await sidebar.refresh();
-  toast("Chat deleted", "Undo", async () => {
-    await api.restoreChat(id);
+const each = (ids, action) => Promise.all(ids.map(action));
+const count = (ids) => (ids.length === 1 ? "Chat" : `${ids.length} chats`);
+
+async function archive(ids, archived = true) {
+  await each(ids, (id) => api.updateChat(id, { archived }));
+  await putAway(ids, archived);
+  toast(archived ? `${count(ids)} archived` : `${count(ids)} moved back`, "Undo", async () => {
+    await each(ids, (id) => api.updateChat(id, { archived: !archived }));
     await sidebar.refresh();
-    open(id);
   });
+}
+
+async function remove(ids) {
+  await each(ids, api.deleteChat);
+  ids.forEach((id) => delete queued[id]);
+  await putAway(ids);
+  toast(`${count(ids)} deleted`, "Undo", () => restore(ids));
+}
+
+async function restore(ids) {
+  await each(ids, api.restoreChat);
+  await sidebar.refresh();
+  if (ids.length === 1) await open(ids[0]);
+}
+
+function erase(ids) {
+  tell({
+    label: ids.length === 1 ? "Delete this chat for good?" : `Delete ${ids.length} chats for good?`,
+    body: [el("p", {}, "This cannot be undone.")],
+    confirm: "Delete now",
+    action: guard(async () => {
+      await each(ids, api.eraseChat);
+      await sidebar.refresh();
+    }),
+  });
+}
+
+/** These chats left the list, so do not keep one of them open. */
+async function putAway(ids, gone = true) {
+  if (chat && ids.includes(chat.id)) {
+    if (gone) await open(null);
+    else chat.archived = null;
+  }
+  await sidebar.refresh();
 }
 
 function rename() {
@@ -379,7 +420,8 @@ function openChatMenu() {
     item("Rename", rename),
     item("Copy as Markdown", () => navigator.clipboard.writeText(transcript()).then(() => toast("Copied"))),
     item("Export…", () => saveFile(`${chat.title.replace(/[/:]/g, "-")}.md`, transcript())),
-    item("Delete", () => remove(chat.id)),
+    chat.archived ? item("Move to chats", () => archive([chat.id], false)) : item("Archive", () => archive([chat.id])),
+    item("Delete", () => remove([chat.id])),
   ]);
 }
 
@@ -568,6 +610,7 @@ const shortcuts = {
     $("search").select();
   },
   "ctrl+meta+s": toggleSidebar,
+  "ctrl+meta+a": () => chat && guard(archive)([chat.id]),
   Escape: () => live && api.stop(chat.id),
 };
 
@@ -605,5 +648,6 @@ restoreSidebar();
 drawWelcome();
 await sidebar.refresh();
 const last = localStorage.getItem("open");
-await open(sidebar.chats.some(({ id }) => id === last) ? last : null);
+if (last) await open(last);
+if (!chat) await open(null);
 keepCurrent();

@@ -94,6 +94,15 @@ body:not(.no-sidebar) #show-sidebar {
   background: var(--selected);
 }
 
+.chat-row.picked {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.chat-row a[aria-disabled] {
+  color: var(--muted);
+}
+
 .chat-row a {
   flex: 1;
   min-width: 0;
@@ -118,16 +127,17 @@ body:not(.no-sidebar) #show-sidebar {
   color: var(--muted);
 }
 
+/* Titles get the full width until you point at a chat or tab into it. */
 .chat-row .icon-button {
-  width: 24px;
+  width: 0;
   height: 24px;
-  margin-right: 4px;
-  opacity: 0;
+  overflow: hidden;
 }
 
 .chat-row:hover .icon-button,
-.chat-row .icon-button:focus-visible {
-  opacity: 1;
+.chat-row:focus-within:not(:has(a:focus)) .icon-button {
+  width: 24px;
+  margin-right: 2px;
 }
 
 .chat-row .activity {
@@ -146,6 +156,25 @@ body:not(.no-sidebar) #show-sidebar {
 
 .chat-row:hover .activity {
   display: none;
+}
+
+#picked {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+#picked span {
+  flex: 1;
+}
+
+#shelf {
+  align-self: flex-start;
+  margin: 4px 10px 10px;
 }
 
 /* -- Conversation -------------------------------------------------------- */

@@ -268,10 +268,58 @@ class InterfaceTest(ServerTestCase):
             """
             send("Hi");
             await settled();
-            $(".chat-row .icon-button").click();
+            $(".chat-row [title^=Delete]").click();
             await until(() => !$(".chat-row"));
             await press("Undo");
             await until(() => $(".prose")?.textContent.trim() === "Keep me");
+            $(".chat-row [title^=Delete]").click();
+            await until(() => !$(".chat-row"));
+            $("#shelf").click();
+            await until(() => $("#chats h2")?.textContent.startsWith("Deleted"));
+            $(".chat-row [title^=Delete]").click();
+            await press("Close");
+            equal(all(".chat-row").length, 1);
+            $(".chat-row [title^=Delete]").click();
+            await press("Delete now");
+            await until(() => !$(".chat-row"));
+        """
+        )
+        self.assertEqual(self.store.shelf(), [])
+
+    def test_several_chats_are_archived_together_and_found_again(self):
+        for name in "ABCDE":
+            chat = self.store.create_chat()["id"]
+            self.store.update_chat(chat, title=name)
+        self.check(
+            """
+            const row = (name) => $(`.chat-row a[title="${name}"]`);
+            const names = () => all(".chat-row a").map((a) => a.title).join("");
+            const click = (name, keys) => row(name).dispatchEvent(new MouseEvent("click", { ...keys, bubbles: true, cancelable: true }));
+            await until(() => names() === "EDCBA");
+            click("D", { metaKey: true });
+            click("B", { shiftKey: true });
+            equal($("#picked span").textContent, "3 chats");
+            click("C", { metaKey: true });
+            await press("Archive");
+            await until(() => names() === "ECA");
+            equal($("#picked").hidden, true);
+            await press("Undo");
+            await until(() => names() === "EDCBA");
+            row("C").parentElement.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+            $("#menu button").click();
+            await until(() => names() === "EDBA");
+            $("#search").value = "c";
+            $("#search").dispatchEvent(new Event("input"));
+            await until(() => names() === "C");
+            equal($(".chat-row small").textContent, "Archived");
+            $("#shelf").click();
+            await until(() => $("#chats h2")?.textContent === "Archived");
+            row("C").click();
+            await until(() => $("#title").textContent === "C");
+            $(".chat-row [title^=Move]").click();
+            await until(() => !$(".chat-row"));
+            $("#shelf").click();
+            await until(() => names() === "EDCBA");
         """
         )
 

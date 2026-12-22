@@ -15,6 +15,7 @@ export function el(tag, properties = {}, ...children) {
 }
 
 const ICONS = {
+  archive: "M4 5h16v4H4zM5.5 9v10h13V9M10 13h4",
   arrowDown: "M12 5v14M6 13l6 6 6-6",
   arrowUp: "M12 19V5M6 11l6-6 6 6",
   check: "M5 12.5l4.5 4.5L19 7.5",
@@ -28,6 +29,7 @@ const ICONS = {
   hand: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z",
   image: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 10.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM21 15l-5-5L5 20",
   more: "M6 12h.01M12 12h.01M18 12h.01",
+  restore: "M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9",
   search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM20 20l-4.5-4.5",
   sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9.5 4v16",
   stop: "M7 7h10v10H7z",

@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS chats (
     summary_through INTEGER NOT NULL DEFAULT 0,
     created REAL NOT NULL,
     updated REAL NOT NULL,
-    deleted REAL
+    deleted REAL,
+    archived REAL
 );
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,6 +45,7 @@ CREATE INDEX IF NOT EXISTS chats_by_update ON chats(updated DESC);
 """
 
 UNTITLED = "New chat"
+KEEP_DELETED = 30 * 86400  # Seconds a deleted chat can still be restored.
 
 
 class NotFound(LookupError):
@@ -59,6 +61,9 @@ class Store:
             "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;"
             "PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;" + SCHEMA
         )
+        columns = self._all("PRAGMA table_info(chats)")
+        if "archived" not in [column["name"] for column in columns]:
+            self._run("ALTER TABLE chats ADD COLUMN archived REAL")  # Before 1.1.
         if path != ":memory:":
             Path(path).chmod(0o600)
 
@@ -69,17 +74,17 @@ class Store:
     # -- Chats -------------------------------------------------------------
 
     def chats(self, query: str = "") -> list[dict]:
-        """Newest first. With a query, match titles and message text, and say which
-        message matched last."""
+        """Newest first, without the archive. A query searches that too, in titles and
+        messages, and says which message matched last."""
         if not query:
             rows = self._all(
-                "SELECT id, title, updated, '' AS snippet FROM chats"
-                " WHERE deleted IS NULL ORDER BY updated DESC"
+                "SELECT id, title, updated FROM chats"
+                " WHERE deleted IS NULL AND archived IS NULL ORDER BY updated DESC"
             )
             return [dict(row) for row in rows]
         pattern = "%" + _escape_like(query) + "%"
         rows = self._all(
-            "SELECT c.id, c.title, c.updated, m.id AS message, m.text AS snippet"
+            "SELECT c.id, c.title, c.updated, c.archived, m.id AS message, m.text AS snippet"
             " FROM chats c LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages"
             "  WHERE chat_id = c.id AND text LIKE :q ESCAPE '\\')"
             " WHERE c.deleted IS NULL"
@@ -91,6 +96,15 @@ class Store:
             {**dict(row), "snippet": _snippet(row["snippet"] or "", query)}
             for row in rows
         ]
+
+    def shelf(self) -> list[dict]:
+        """What is out of the way: archived chats, then recently deleted ones."""
+        rows = self._all(
+            "SELECT id, title, updated, archived, deleted FROM chats"
+            " WHERE archived IS NOT NULL OR deleted IS NOT NULL"
+            " ORDER BY deleted IS NOT NULL, COALESCE(deleted, archived) DESC"
+        )
+        return [dict(row) for row in rows]
 
     def create_chat(self, options: dict | None = None) -> dict:
         chat_id, now = uuid.uuid4().hex, time.time()
@@ -119,15 +133,22 @@ class Store:
         )
 
     def delete_chat(self, chat_id: str) -> None:
-        """Hide the chat. It can be restored until `purge` runs at next launch."""
+        """Hide the chat. It can be restored for 30 days."""
         self.update_chat(chat_id, deleted=time.time())
+
+    def archive_chat(self, chat_id: str, archived: bool = True) -> None:
+        self.update_chat(chat_id, archived=time.time() if archived else None)
 
     def restore_chat(self, chat_id: str) -> None:
         self.update_chat(chat_id, deleted=None)
 
+    def erase_chat(self, chat_id: str) -> None:
+        """Delete a chat for good. Only one that was deleted before."""
+        self._run("DELETE FROM chats WHERE id = ? AND deleted IS NOT NULL", (chat_id,))
+
     def purge(self) -> set[str]:
-        """Really delete what was deleted. Returns the images still in use."""
-        self._run("DELETE FROM chats WHERE deleted IS NOT NULL")
+        """Erase what was deleted long ago. Returns the images still in use."""
+        self._run("DELETE FROM chats WHERE deleted < ?", (time.time() - KEEP_DELETED,))
         rows = self._all(
             "SELECT json_extract(part.value, '$.id') AS id"
             " FROM messages, json_each(messages.parts) AS part"
@@ -164,7 +185,8 @@ class Store:
                 ),
             )
             self._db.execute(
-                "UPDATE chats SET updated = ? WHERE id = ?", (now, chat_id)
+                "UPDATE chats SET updated = ?, archived = NULL WHERE id = ?",
+                (now, chat_id),
             )
         return {
             "id": cursor.lastrowid,

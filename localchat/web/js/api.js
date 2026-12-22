@@ -23,6 +23,8 @@ export const api = {
   switchModel: (id) => call("PUT", "/model", { id }),
   showModelsFolder: () => call("POST", "/models/show-folder"),
   chats: (query) => call("GET", "/chats?q=" + encodeURIComponent(query)),
+  shelf: () => call("GET", "/shelf"),
+  eraseChat: (id) => call("DELETE", `/shelf/${id}`),
   createChat: (options) => call("POST", "/chats", options),
   chat: (id) => call("GET", `/chats/${id}`),
   updateChat: (id, changes) => call("PATCH", `/chats/${id}`, changes),

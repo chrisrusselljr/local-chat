@@ -90,6 +90,9 @@ class App:
     def chats(self, request) -> dict:
         return {"chats": self.store.chats(request.query.get("q", "").strip())}
 
+    def shelf(self, request) -> dict:
+        return {"chats": self.store.shelf()}
+
     def create_chat(self, request) -> dict:
         return self.store.create_chat(_options(request.body))
 
@@ -108,6 +111,8 @@ class App:
             if not title:
                 raise BadRequest("A title needs at least one character.")
             self.store.update_chat(chat_id, title=title)
+        if "archived" in body:
+            self.store.archive_chat(chat_id, body["archived"] is True)
         if "options" in body:
             changes = _options(body["options"])
             if changes.get("folder") != chat["options"].get("folder"):
@@ -124,6 +129,10 @@ class App:
     def restore_chat(self, request, chat_id) -> dict:
         self.store.restore_chat(chat_id)
         return self.store.chat(chat_id)
+
+    def erase_chat(self, request, chat_id) -> dict:
+        self.store.erase_chat(chat_id)
+        return {}
 
     def send(self, request, chat_id) -> dict:
         """Add a user message, optionally replacing one and all that followed."""
@@ -194,6 +203,8 @@ ROUTES = [
     ("POST", r"/api/images", App.upload),
     ("GET", r"/api/chats", App.chats),
     ("POST", r"/api/chats", App.create_chat),
+    ("GET", r"/api/shelf", App.shelf),
+    ("DELETE", r"/api/shelf/(\w[\w-]*)", App.erase_chat),
     ("GET", r"/api/chats/(\w[\w-]*)", App.chat),
     ("PATCH", r"/api/chats/(\w[\w-]*)", App.update_chat),
     ("DELETE", r"/api/chats/(\w[\w-]*)", App.delete_chat),
