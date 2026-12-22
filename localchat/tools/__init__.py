@@ -80,13 +80,11 @@ def available(*, folder: Path | None, web: bool) -> dict[str, Tool]:
 
     tools = []
     if folder:
-        tools += [*files.TOOLS, *commands.TOOLS]
+        tools += [*files.TOOLS, *commands.TOOLS, *plan.TOOLS]
     if web:
         tools += internet.TOOLS
         if github.installed():
             tools += github.TOOLS
-    if tools:
-        tools += plan.TOOLS
     return {tool.name: tool for tool in tools}
 
 

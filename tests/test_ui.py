@@ -83,7 +83,7 @@ class InterfaceTest(ServerTestCase):
             "| 1 | [z](https://z.com) |\n\n```py\na = 1\n\n\nb = 2\n```\n\nBest,\nChris"
         )
         self.model.steps = [
-            call(("make_plan", {"steps": ["a", "b"]}), text="I will look."),
+            call(("list_files", {}), text="I will look."),
             say(answer),
         ]
         self.check(

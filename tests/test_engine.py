@@ -97,9 +97,7 @@ class ToolUseTest(TestCase):
         reply = self.ask(engine, chat, decide=False)
         self.assertEqual(tools_in(reply)[0]["status"], "denied")
         self.assertEqual((self.folder / "a.txt").read_text(), "apple\n")
-        self.assertIn(
-            "said no", engine.model.requests[-1]["messages"][-1]["content"]
-        )
+        self.assertIn("said no", engine.model.requests[-1]["messages"][-1]["content"])
 
     def test_auto_does_not_ask(self):
         run = {"command": "cat a.txt"}
