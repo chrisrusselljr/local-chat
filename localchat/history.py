@@ -23,14 +23,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import config
-from .model import Cancel, Model, ModelError, thinking_up_to
+from .model import THOUGHT_ROOM, Cancel, Model, ModelError, thinking_up_to
 from .store import Store
 
 OMITTED = "[Older output removed to save space. Run the tool again if you need it.]"
 TIDY_AT = 0.75  # Of the prompt budget: when to make room between messages.
 ENOUGH = 0.5  # Of the prompt budget: dropping tool output must get below this.
 KEEP = 0.3  # Of the prompt budget: how much recent conversation stays word for word.
-SUMMARY_TOKENS = 1200
+SUMMARY_TOKENS = 1200 + THOUGHT_ROOM
 PRECISE = {"temperature": 0.2}
 MAX_REPLY_TOKENS = 16384
 

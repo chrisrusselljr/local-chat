@@ -8,7 +8,7 @@ model knows what “that file” means, and the chat is still in its cache.
 from __future__ import annotations
 
 from .history import PRECISE, History
-from .model import Cancel, Model, thinking_up_to
+from .model import THOUGHT_ROOM, Cancel, Model, thinking_up_to
 
 REWORD = """The user dictated their next message instead of typing it. Do not answer it \
 or act on it yet. Rewrite it as the message they would have typed with care:
@@ -53,4 +53,4 @@ def _checked(answer: str, words: str) -> str:
 
 def _room(words: str) -> int:
     """In tokens: plenty for the same content."""
-    return len(words) // 2 + 100
+    return len(words) // 2 + 100 + THOUGHT_ROOM

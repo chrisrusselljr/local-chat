@@ -2,6 +2,7 @@ import threading
 import time
 
 from localchat.engine import Busy
+from localchat.model import SHORT_THOUGHT
 from localchat.model import Cancel
 from localchat.store import plain_text
 
@@ -234,21 +235,21 @@ class ReplyTest(TestCase):
         )
 
     def test_effort_sets_how_much_it_thinks(self):
-        for effort, level, limit in (("off", "none", 0), ("deep", "high", 6000)):
+        for effort, level, limit in (("off", "none", 100), ("deep", "high", 6000)):
             engine, chat = self.engine(say("Ok"), thinking=effort)
             self.ask(engine, chat)
             request = engine.model.requests[0]
             self.assertEqual(request["reasoning_effort"], level)
             self.assertEqual(request["reasoning_budget_tokens"], limit)
 
-    def test_a_model_that_always_thinks_is_cut_short_when_it_should_not(self):
+    def test_a_model_that_always_thinks_gets_room_for_a_short_thought(self):
         engine, chat = self.engine(think("Enough.") + say("Ok"), thinking="off")
         reply = self.ask(engine, chat)
         self.assertEqual([part["type"] for part in reply["parts"]], ["text"])
         engine.reword("", "um fix the the test")
         self.assertEqual(len(engine.model.asides), 2)  # The title, and the rewording.
         for request in engine.model.asides:
-            self.assertEqual(request["reasoning_budget_tokens"], 0)
+            self.assertEqual(request["reasoning_budget_tokens"], SHORT_THOUGHT)
             self.assertIn("reasoning_budget_message", request)
 
 

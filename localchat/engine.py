@@ -28,7 +28,7 @@ from typing import NamedTuple
 
 from . import dictation
 from .history import History
-from .model import Cancel, Cancelled, Model, ModelError, thinking_up_to
+from .model import THOUGHT_ROOM, Cancel, Cancelled, Model, ModelError, thinking_up_to
 from .store import UNTITLED, NotFound, Store, close_open_tools, plain_text
 from .tools import Action, Context, ToolError, available, plan
 
@@ -485,8 +485,8 @@ class Reply:
                 ):
                     if not (text := delta.get(key)):
                         continue
-                    if kind == "thinking" and not request["reasoning_budget_tokens"]:
-                        continue  # Only the words that ended it.
+                    if kind == "thinking" and self.history.effort == "none":
+                        continue  # You asked for none, so do not show that it did.
                     if part is None or part["type"] != kind:
                         text = text.lstrip()
                         if not text:
@@ -635,7 +635,7 @@ class Reply:
                             f"no full stop. Reply with the title only.\n\n{question[:2000]}",
                         }
                     ],
-                    "max_tokens": 48,
+                    "max_tokens": 24 + THOUGHT_ROOM,
                     "temperature": 0.2,
                     **thinking_up_to(0),
                 },

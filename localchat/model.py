@@ -22,13 +22,18 @@ class ModelError(Exception):
     """A model problem, worded for the person using the app."""
 
 
+SHORT_THOUGHT = 100  # In tokens.
+THOUGHT_ROOM = 150  # What to add to `max_tokens` for it, and the words that end it.
+
+
 def thinking_up_to(tokens: int, level: str = "none") -> dict:
     """Request settings that let the model think for so many tokens. Some models think
-    whatever the level says. Those need the limit too, and words to end on: cut off
-    without them, they write their control tokens into the answer."""
+    whatever the level says. Cut to nothing, they start again and again and never
+    answer, so there is always room for a short thought. If that runs out they need
+    words to end on, or they write their control tokens into the answer."""
     return {
         "reasoning_effort": level,
-        "reasoning_budget_tokens": tokens,
+        "reasoning_budget_tokens": max(tokens, SHORT_THOUGHT),
         "reasoning_budget_message": "\n\nThat is enough thinking. I will answer now.\n",
     }
 
