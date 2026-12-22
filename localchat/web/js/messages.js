@@ -48,7 +48,7 @@ export function userMessage(message, { onEdit }) {
     const bubble = el("div", { class: long ? "bubble long" : "bubble" }, text);
     node.append(bubble);
     if (long) {
-      const toggle = el("button", { type: "button", class: "text-button" }, "Show all");
+      const toggle = el("button", { type: "button", class: "text-button show-all" }, "Show all");
       toggle.addEventListener("click", () => {
         toggle.textContent = bubble.classList.toggle("long") ? "Show all" : "Show less";
       });

@@ -159,17 +159,16 @@ class App:
         item = {"id": uuid.uuid4().hex, "parts": parts}
         if replaced := request.body.get("replace"):
             item["replace"] = int(replaced)
-        self.engine.pause_tidying()
+        self.engine.pause_chores()
+        self.store.archive_chat(chat_id, False)
         return self.engine.send(chat_id, item, when)
 
     def send_first(self, request, chat_id, item_id) -> dict:
-        """A queued message cannot wait: cut the reply short and answer it."""
-        item = self.engine.unqueue(chat_id, item_id)
-        return self.engine.send(chat_id, item, "first") if item else {}
+        return self.engine.send_first(chat_id, item_id)
 
     def unqueue(self, request, chat_id, item_id) -> dict:
-        self.engine.unqueue(chat_id, item_id)
-        return {}
+        """`item` is null when its turn had already come."""
+        return {"item": self.engine.unqueue(chat_id, item_id)}
 
     def reword(self, request) -> dict:
         words = str(request.body.get("text", "")).strip()
@@ -178,18 +177,10 @@ class App:
         return {"text": self.engine.reword(str(request.body.get("chat", "")), words)}
 
     def retry(self, request, chat_id) -> dict:
-        self._require_idle(chat_id)
-        messages = self.store.messages(chat_id)
-        if not messages:
+        if not self.store.messages(chat_id):
             raise BadRequest("There is nothing to retry.")
-        if messages[-1]["role"] == "assistant":
-            self.store.truncate(chat_id, messages[-1]["id"])
-        return {"reply": self.engine.start(chat_id).message}
-
-    def _require_idle(self, chat_id) -> None:
-        if self.engine.reply(chat_id):
-            raise Busy("This chat is still replying. Stop it first.")
-        self.engine.pause_tidying()
+        self.store.archive_chat(chat_id, False)
+        return {"reply": self.engine.retry(chat_id).message}
 
     def stop(self, request, chat_id) -> dict:
         self.engine.stop(chat_id)

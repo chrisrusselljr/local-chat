@@ -73,8 +73,9 @@ class Engine:
     def __init__(self, store: Store, model: Model) -> None:
         self.store, self.model = store, model
         self.turn = threading.Lock()
-        self._tidying = Cancel()
-        self._tidy_lock = threading.Lock()
+        self._chores: set[Cancel] = set()  # Background work, running or waiting.
+        self._chore_lock = threading.Lock()  # One at a time.
+        self._ahead = ("", Cancel())  # The opened chat that is being read.
         self._loaded = ""  # The chat the model has read most recently.
         self._replies: dict[str, Reply] = {}
         self._lock = threading.RLock()
@@ -105,6 +106,23 @@ class Engine:
             if when == "first":
                 reply.give_way()
             return {"queue": waiting}
+
+    def send_first(self, chat_id: str, item_id: str) -> dict:
+        """A queued message cannot wait: cut the reply short and answer it."""
+        with self._lock:
+            item = self.unqueue(chat_id, item_id)
+            return self.send(chat_id, item, "first") if item else {}
+
+    def retry(self, chat_id: str) -> Reply:
+        """Answer the last question again, in place of the last answer."""
+        self.pause_chores()
+        with self._lock:
+            if chat_id in self._replies:
+                raise Busy("This chat is still replying. Stop it first.")
+            last = self.store.messages(chat_id)[-1]
+            if last["role"] == "assistant":
+                self.store.truncate(chat_id, last["id"])
+            return self.start(chat_id)
 
     def unqueue(self, chat_id: str, item_id: str) -> dict | None:
         """Take a message out of the queue, unless its turn has just come."""
@@ -147,31 +165,49 @@ class Engine:
     def _tidy(self, reply: Reply) -> None:
         """Shorten a long chat while nobody is waiting."""
         if reply.message["meta"].get("status") == "done":
-            self._in_the_background(reply.chat_id, reply.history.tidy)
+            self._in_the_background(reply.chat_id, reply.history.tidy, Cancel())
 
     def read_ahead(self, chat_id: str, typing: bool = False) -> None:
         """You opened this chat: have the model read it before you write. After a
         restart, 20,000 tokens would keep you waiting for a minute. A sleeping model
-        stays asleep until you are typing."""
+        stays asleep until you are typing. Only the chat opened last is read."""
         asleep = self.model.asleep()
         if asleep and not typing:
             return
+        being_read, cancel = self._ahead
+        if chat_id == being_read and not cancel:
+            return
+        cancel.set()
         if (asleep or chat_id != self._loaded) and self.store.messages(chat_id):
             work = self.prepare(chat_id).history.load
+            cancel = Cancel()
+            self._ahead = (chat_id, cancel)
             threading.Thread(
-                target=self._in_the_background, args=(chat_id, work), daemon=True
+                target=self._in_the_background,
+                args=(chat_id, work, cancel),
+                daemon=True,
             ).start()
 
     def reading(self, chat_id: str = "") -> None:
         """The model has this chat in mind, or none after it was restarted."""
         self._loaded = chat_id
 
-    def _in_the_background(self, chat_id: str, work) -> None:
-        """Do this if the model is free. Any message comes first."""
-        self._tidying.set()
-        with self._tidy_lock:
-            self._tidying = cancel = Cancel()
+    @contextlib.contextmanager
+    def _chore(self, cancel: Cancel) -> Iterator[None]:
+        """Any message, from any chat, interrupts what is done in here."""
+        with self._lock:
+            self._chores.add(cancel)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._chores.discard(cancel)
+
+    def _in_the_background(self, chat_id: str, work, cancel: Cancel) -> None:
+        """Do this once the chores before it are done, if the model is free."""
+        with self._chore(cancel), self._chore_lock:
             try:
+                cancel.check()
                 while self.model.status()["state"] == "starting":
                     cancel.check()
                     time.sleep(0.2)
@@ -184,17 +220,24 @@ class Engine:
                     self.turn.release()
             except (Cancelled, ModelError, NotFound):
                 pass  # It happens when the message is sent instead.
+            finally:
+                cancel.set()  # Over, so it can be asked for again.
 
     def reword(self, chat_id: str, words: str) -> str:
-        """Make dictated words clear, or return them as they are if the model is busy."""
+        """Make dictated words clear. They come back as they are if the model is busy,
+        or if you send a message without waiting for this."""
         if self.model.status()["state"] != "ready" or not self.take_turn(timeout=1):
             return words
+        cancel = Cancel()
         try:
-            if not chat_id:
-                return dictation.reword_alone(self.model, words, Cancel())
-            history = self.prepare(chat_id).history
-            messages = self.store.messages(chat_id)
-            return dictation.reword(history, messages, words, Cancel())
+            with self._chore(cancel):
+                if not chat_id:
+                    return dictation.reword_alone(self.model, words, cancel)
+                history = self.prepare(chat_id).history
+                messages = self.store.messages(chat_id)
+                return dictation.reword(history, messages, words, cancel)
+        except Cancelled:
+            return words
         finally:
             self.turn.release()
 
@@ -210,13 +253,19 @@ class Engine:
         return Setup(folder, tools, history, thinking)
 
     def take_turn(self, timeout: float) -> bool:
-        self._tidying.set()
+        self._stop_chores()
         return self.turn.acquire(timeout=timeout)
 
-    def pause_tidying(self) -> None:
+    def _stop_chores(self) -> None:
+        with self._lock:
+            chores = list(self._chores)
+        for cancel in chores:
+            cancel.set()
+
+    def pause_chores(self) -> None:
         """Return once nothing is being shortened, so messages can be replaced."""
-        self._tidying.set()
-        with self._tidy_lock:
+        self._stop_chores()
+        with self._chore_lock:
             pass
 
     def reply(self, chat_id: str) -> Reply | None:
@@ -240,7 +289,7 @@ class Engine:
             reply.stop()
         for reply in replies:
             reply.finished.wait(timeout)
-        self.pause_tidying()
+        self.pause_chores()
 
 
 class Reply:
@@ -404,10 +453,8 @@ class Reply:
                     request.update(THINKING_SAMPLING if thinking else SAMPLING)
                 finish, calls = self._generate(request)
                 self._name_chat()
-            if (
-                self.history.trimmed
-            ):  # Something it read may be gone; let it look again.
-                self._already_read.clear()
+            if self.history.trimmed:
+                self._already_read.clear()  # What it read may be gone. Let it look again.
             for call in calls:
                 self._use_tool(tools, folder, call, messages)
                 self.store.save_message(self.message)

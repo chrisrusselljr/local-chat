@@ -20,13 +20,25 @@ export function fence(state, start, end, silent) {
   const inside = []; // Lengths of the inner fences that are open.
   let line = start + 1;
   let closed = false;
+  let doubtful = 0; // The first inner fence that may have been the end of this block.
   for (; line < end && !closed; line++) {
     if (!state.isEmpty(line) && state.sCount[line] < state.blkIndent) break; // The list around it ended.
     const found = read(state, line);
     if (!found || found.mark !== opening.mark || found.length < opening.length) continue;
-    if (inside.length && !found.info && found.length >= inside.at(-1)) inside.pop();
-    else if (nests && (found.info || opensPlain(state, line, end))) inside.push(found.length);
+    if (inside.length && !found.info && found.length >= inside.at(-1)) {
+      inside.pop();
+      if (!inside.length) doubtful = 0;
+    }
+    else if (nests && (found.info || opensPlain(state, line, end))) {
+      if (!found.info && !inside.length) doubtful = line;
+      inside.push(found.length);
+    }
     else closed = !inside.length && !found.info && found.indent < 4;
+  }
+
+  if (!closed && doubtful && state.env.final) { // Nothing closed that inner block, so it was none.
+    line = doubtful + 1;
+    closed = true;
   }
 
   const token = state.push("fence", "code", 0);

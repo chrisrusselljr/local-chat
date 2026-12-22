@@ -121,6 +121,11 @@ export class Composer {
     this.changed();
   }
 
+  /** Text for a chat you have left, to find when you return. */
+  keep(id, text) {
+    drafts.set(id, [drafts.get(id), text].filter(Boolean).join("\n\n"));
+  }
+
   /** Put text back for editing. `replacing` is the message it will replace. */
   edit(text, images = [], replacing = null) {
     this.prompt.value = text;

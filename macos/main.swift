@@ -133,8 +133,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window = ChatWindow(content: web)
         window.makeKeyAndOrderFront(nil)
 
-        dictation.onText = { [weak self] text, done, problem in
-            let heard: [String: Any] = ["text": text, "done": done, "problem": problem ?? ""]
+        dictation.onText = { [weak self] session, text, done, problem in
+            let heard: [String: Any] = [
+                "session": session, "text": text, "done": done, "problem": problem ?? "",
+            ]
             self?.web.callAsyncJavaScript(
                 "localChat.heard(heard)", arguments: ["heard": heard], in: nil, in: .page)
         }
@@ -277,9 +279,11 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
         case "copy":
             copy(html: body["html"] ?? "", text: body["text"] ?? "")
         case "startDictation":
-            dictation.start(terms: (body["terms"] ?? "").components(separatedBy: "\n"))
+            dictation.start(
+                session: body["session"] ?? "",
+                terms: (body["terms"] ?? "").components(separatedBy: "\n"))
         case "stopDictation":
-            dictation.stop()
+            dictation.stop(session: body["session"] ?? "")
         case "saveFile":
             save(body["text"] ?? "", as: body["name"] ?? "Chat.md")
         default:

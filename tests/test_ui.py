@@ -7,10 +7,14 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from .support import call, say, slowly, think, unfinished
+from localchat.server import Handler
+
 from .test_server import ServerTestCase
 
 ROOT = Path(__file__).parent.parent
@@ -242,7 +246,7 @@ class InterfaceTest(ServerTestCase):
             await until(() => $(".queued span")?.textContent === "Next: Second");
             $("#send").click();
             await settled();
-            equal($("#prompt").value, "Second");
+            await until(() => $("#prompt").value === "Second");
             equal($(".outcome").textContent, "Stopped");
         """
         )
@@ -479,9 +483,11 @@ class InterfaceTest(ServerTestCase):
     def test_dictated_words_are_reworded_and_can_be_put_back(self):
         self.check(
             """
-            const hear = (text, done = false, problem = "") => localChat.heard({ text, done, problem });
+            let session;
+            const dictate = () => (session = localChat.dictate());
+            const hear = (text, done = false, problem = "") => localChat.heard({ session, text, done, problem });
             type("Please:");
-            localChat.dictate();
+            dictate();
             equal($("#mic").getAttribute("aria-pressed"), "true");
             hear("um so like fix");
             equal($("#prompt").value, "Please: um so like fix");
@@ -492,16 +498,251 @@ class InterfaceTest(ServerTestCase):
             type("");
             $("#mic").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
             all("#menu button")[1].click();
-            localChat.dictate();
+            dictate();
             hear("um exactly this", true);
             await new Promise((done) => setTimeout(done, 200));
             equal($("#prompt").value, "um exactly this");
-            localChat.dictate();
+            dictate();
             hear("", true, "Allow the microphone.");
             equal($("#notice").textContent.includes("Allow the microphone."), true);
             equal(all(".message").length, 0);
         """
         )
+
+    DICTATE = """
+            let session;
+            const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+            const dictate = () => (session = localChat.dictate());
+            const hear = (text, done = false) => localChat.heard({ session, text, done, problem: "" });
+            const state = () => $("#composer").dataset.dictation;
+            const key = (key) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    """
+
+    def test_dictation_never_overwrites_what_you_typed_or_sent(self):
+        self.model.steps = [say("Done")]
+        self.check(
+            self.DICTATE
+            + """
+            dictate();
+            hear("use the");
+            type("use the src/foo.py file");
+            hear("use the file");
+            equal([$("#prompt").value, state()], ["use the src/foo.py file", "off"]);
+            type("");
+            dictate();
+            hear("fix the test");
+            $("#composer").requestSubmit();
+            await settled();
+            hear("fix the test please", true);
+            await pause(100);
+            equal([$("#prompt").value, state(), $(".bubble").textContent], ["", "off", "fix the test"]);
+        """
+        )
+
+    def test_a_dictation_is_not_disturbed_by_the_one_before(self):
+        self.reword_slowly(0.4)
+        other = self.titled("Other")
+        self.check(
+            self.DICTATE
+            + """
+            dictate();
+            hear("um old words", true);
+            equal(state(), "rewording");
+            $('.chat-row a[title="Other"]').click();
+            await until(() => $("#title").textContent === "Other");
+            const old = session;
+            dictate();
+            localChat.heard({ session: old, text: "old words", done: true, problem: "" });
+            hear("new");
+            await pause(600);
+            hear("new words");
+            equal([$("#prompt").value, state()], ["new words", "listening"]);
+        """
+        )
+        self.assertEqual(self.store.messages(other), [])
+
+    def test_return_does_not_wait_for_the_rewording(self):
+        self.reword_slowly(1)
+        self.model.steps = [say("Done")]
+        self.check(
+            self.DICTATE
+            + """
+            dictate();
+            hear("um fix it");
+            hear("um fix it", true);
+            key("Escape");
+            equal([$("#prompt").value, state()], ["um fix it", "off"]);
+            type("");
+            dictate();
+            hear("um fix it", true);
+            key("Enter");
+            await settled();
+            equal([$(".bubble").textContent, $("#prompt").value], ["um fix it", ""]);
+        """
+        )
+
+    def reword_slowly(self, seconds: float) -> None:
+        complete = self.model.complete
+
+        def slow(request, cancel):
+            if "Dictated words:" in request["messages"][-1]["content"]:
+                for _ in range(int(seconds * 100)):
+                    cancel.check()
+                    time.sleep(0.01)
+            return complete(request, cancel)
+
+        self.model.complete = slow
+
+    def titled(self, title: str) -> str:
+        chat = self.store.create_chat()["id"]
+        self.store.update_chat(chat, title=title)
+        return chat
+
+    SLOWLY = """
+            const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+            const fetched = window.fetch;
+            const delay = (ending, ms) => (window.fetch = async (url, options) => {
+              const response = await fetched(url, options);
+              if (url.endsWith(ending)) await pause(ms);
+              return response;
+            });
+            const row = (title) => $(`.chat-row a[title="${title}"]`);
+            const showing = (title) => until(() => $("#title").textContent === title, title);
+            await until(() => row("A"));
+    """
+
+    def test_the_chat_clicked_last_is_the_one_that_opens(self):
+        slow = self.titled("A")
+        self.titled("B")
+        self.check(
+            self.SLOWLY
+            + f'delay("{slow}", 200);'
+            + """
+            row("A").click();
+            row("B").click();
+            await showing("B");
+            await pause(300);
+            equal($("#title").textContent, "B");
+        """
+        )
+
+    def test_a_message_stays_with_its_chat_when_you_leave_at_once(self):
+        first = self.titled("A")
+        self.titled("B")
+        self.model.steps = [unfinished("Half")]
+        self.check(
+            self.SLOWLY
+            + """
+            row("A").click();
+            await showing("A");
+            send("First");
+            await until(() => $(".prose"));
+            delay("/messages", 200);
+            send("Second");
+            row("B").click();
+            await showing("B");
+            await pause(350);
+            equal([all(".queued").length, all(".message").length], [0, 0]);
+            row("A").click();
+            await until(() => $(".queued span")?.textContent === "Next: Second");
+        """
+        )
+        self.assertEqual(len(self.store.chat(first)["queue"]), 1)
+
+    def test_a_new_chat_does_not_appear_in_the_one_you_went_to(self):
+        other = self.titled("A")
+        self.model.steps = [say("Answer")]
+        self.check(
+            self.SLOWLY
+            + """
+            delay("/messages", 200);
+            send("New question");
+            row("A").click();
+            await showing("A");
+            await pause(350);
+            equal([all(".message").length, $("#title").textContent], [0, "A"]);
+        """
+        )
+        self.assertEqual(self.store.messages(other), [])
+
+    def test_a_reply_that_moved_on_is_shown_with_its_question(self):
+        chat = self.titled("A")
+        self.model.hold = threading.Event()
+        self.model.steps = [say("One"), unfinished("Two")]
+        for text in ("First", "Second"):
+            item = {"id": text, "parts": [{"type": "text", "text": text}]}
+            self.app.engine.send(chat, item, "next")
+        events = Handler._events
+
+        def late(handler, chat_id):
+            self.model.hold.set()
+            time.sleep(0.3)
+            return events(handler, chat_id)
+
+        with patch.object(Handler, "_events", late):
+            self.check(
+                self.SLOWLY
+                + """
+                row("A").click();
+                await until(() => all(".prose").length === 2);
+                equal(all(".bubble").map((b) => b.textContent), ["First", "Second"]);
+                equal([$(".queued"), $("#prompt").value], [null, ""]);
+            """
+            )
+
+    def test_a_match_far_down_a_long_message_is_brought_into_view(self):
+        chat = self.titled("A")
+        lines = [*(f"line {n}" for n in range(200)), "heron", *["more"] * 20]
+        for role, text in (("user", "\n".join(lines)), ("assistant", "Words. " * 900)):
+            parts = [{"type": "text", "text": text}]
+            self.store.add_message(chat, role, parts, {"status": "done"})
+        self.check(
+            """
+            $("#search").value = "heron";
+            $("#search").dispatchEvent(new Event("input"));
+            await until(() => $(".snippet") || $(".chat-row small"));
+            $(".chat-row a").click();
+            await until(() => $(".bubble"));
+            await new Promise((done) => setTimeout(done, 150));
+            const { top } = [...CSS.highlights.get("found")][0].getBoundingClientRect();
+            const view = $("#scroller").getBoundingClientRect();
+            equal([top > view.top, top < view.bottom], [true, true]);
+        """
+        )
+
+    def test_a_block_ends_where_nothing_inside_it_was_closed(self):
+        self.model.steps = [say("```text\nName:\n```\nFill it in, then **send** it.")]
+        self.check(
+            """
+            send("Go");
+            await settled();
+            equal($(".code pre").textContent, "Name:\\n");
+            equal($(".prose strong").textContent, "send");
+        """
+        )
+
+    def test_lists_and_tables_do_not_flash_as_something_else(self):
+        self.model.steps = [
+            slowly("Items:\n- one\n- two\n\n| A | B |\n|---|---|\n| 1 | 2 |\n")
+        ]
+        self.check(
+            """
+            const seen = new Set();
+            new MutationObserver(() => seen.add($(".prose")?.innerHTML)).observe($("#thread"), { subtree: true, childList: true, characterData: true });
+            send("Go");
+            await settled();
+            equal([...seen].filter((html) => /<h[12]|[|]/.test(html)), []);
+            equal([all(".prose li").length, all(".prose td").length], [2, 2]);
+        """
+        )
+
+    def test_opening_a_chat_has_the_model_read_it(self):
+        chat = self.titled("A")
+        self.store.add_message(chat, "user", [{"type": "text", "text": "Hi"}])
+        self.check(
+            self.SLOWLY + 'row("A").click(); await showing("A"); await pause(900);'
+        )
+        self.assertEqual(self.model.warmed_up, 1)
 
     def test_copy_stays_in_reach_in_a_long_block(self):
         self.model.steps = [say("```sh\nls\n```\n\n```md\n" + "A line\n" * 90 + "```")]

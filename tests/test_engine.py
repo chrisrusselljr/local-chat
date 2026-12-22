@@ -2,6 +2,7 @@ import threading
 import time
 
 from localchat.engine import Busy
+from localchat.model import Cancel
 from localchat.store import plain_text
 
 from .support import TestCase, call, say, think, tools_in, unfinished
@@ -95,11 +96,89 @@ class ReplyTest(TestCase):
 
     def test_quitting_does_not_start_on_the_queue(self):
         engine, chat = self.engine(unfinished("Half"))
-        self.queue_up(engine, chat, ("A", ""), ("B", "first"))
-        engine.stop_all()
+        self.queue_up(engine, chat, ("A", ""))
+        while not engine.reply(chat).parts:
+            time.sleep(0.01)
+        self.queue_up(engine, chat, ("B", "next"))
+        reply = engine.reply(chat)
+        with engine._lock:  # Quitting, just as the reply gives way.
+            reply.give_way()
+            engine._closing = True
         self.settle(engine)
-        self.assertLessEqual(len(self.said(engine, chat)), 4)
-        self.assertEqual(engine.active(), {})
+        self.assertEqual(self.said(engine, chat), ["A", "Half"])
+        self.assertEqual([i["id"] for i in engine.store.chat(chat)["queue"]], ["B"])
+
+    def test_retry_twice_at_once_answers_once(self):
+        engine, chat = self.engine(say("Old"), say("New"))
+        self.ask(engine, chat)
+        engine.model.hold = threading.Event()
+        problems = []
+
+        def retry():
+            try:
+                engine.retry(chat)
+            except Busy as problem:
+                problems.append(problem)
+
+        with engine._chore_lock:  # Both arrive while a chat is being shortened.
+            threads = [threading.Thread(target=retry) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            time.sleep(0.05)
+        for thread in threads:
+            thread.join()
+        engine.model.hold.set()
+        self.settle(engine)
+        self.assertEqual(len(problems), 1)
+        self.assertEqual(self.said(engine, chat), ["Hi", "New"])
+
+    def test_opening_a_chat_waits_for_another_to_be_shortened(self):
+        engine, chat = self.engine()
+        engine.store.add_message(chat, "user", [{"type": "text", "text": "Hi"}])
+        started, finish, outcome = threading.Event(), threading.Event(), []
+
+        def shorten(messages, cancel):
+            started.set()
+            finish.wait(2)
+            outcome.append("cancelled" if cancel else "done")
+
+        other = engine.store.create_chat()["id"]
+        work = (other, shorten, Cancel())
+        threading.Thread(target=engine._in_the_background, args=work).start()
+        started.wait(2)
+        engine.read_ahead(chat)
+        time.sleep(0.05)
+        self.assertEqual(engine.model.warmed_up, 0)
+        finish.set()
+        for _ in range(100):
+            if engine.model.warmed_up:
+                break
+            time.sleep(0.01)
+        self.assertEqual((outcome, engine.model.warmed_up), (["done"], 1))
+
+    def test_a_message_interrupts_rewording(self):
+        engine, chat = self.engine(say("Sure"))
+        started = threading.Event()
+
+        def endless(request, cancel):
+            started.set()
+            while True:
+                cancel.check()
+                time.sleep(0.01)
+
+        complete, engine.model.complete = engine.model.complete, endless
+        words = []
+        thread = threading.Thread(
+            target=lambda: words.append(engine.reword(chat, "um yes"))
+        )
+        thread.start()
+        started.wait(2)
+        engine.model.complete = complete
+        self.queue_up(engine, chat, ("A", ""))
+        self.settle(engine)
+        thread.join(2)
+        self.assertEqual(words, ["um yes"])
+        self.assertEqual(self.said(engine, chat), ["A", "Sure"])
 
     def test_rewording_sees_the_chat_but_does_not_change_it(self):
         engine, chat = self.engine(say("Sure"))

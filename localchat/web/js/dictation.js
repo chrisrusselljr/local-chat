@@ -19,6 +19,7 @@ export class Dictation {
   constructor({ composer, chat, notify, warn }) {
     Object.assign(this, { composer, chat, notify, warn });
     this.state = "off"; // off, listening, or rewording
+    this.session = ""; // Names one dictation, so that nothing late from another gets in.
     dress($("mic"), "mic");
     $("mic").hidden = !dictation;
     $("mic").addEventListener("click", () => this.toggle());
@@ -35,18 +36,34 @@ export class Dictation {
     return this.state === "listening";
   }
 
+  /** Start, or stop and reword. Returns the session. */
   toggle() {
-    if (this.listening) return dictation?.stop();
-    if (this.state !== "off") return;
+    if (this.listening) return dictation?.stop(this.session);
+    this.session = crypto.randomUUID();
     this.before = this.composer.prompt.value.trimEnd();
+    this.shown = this.composer.prompt.value;
     this.show("listening");
-    dictation?.start(this.terms());
+    dictation?.start(this.session, this.terms());
+    return this.session;
   }
 
-  /** You went to another chat. */
+  /** Leave the message box as it is, and ignore whatever still arrives. */
   cancel() {
-    if (this.listening) dictation?.stop();
+    if (this.listening) dictation?.stop(this.session);
+    this.session = "";
     this.show("off");
+  }
+
+  /** Return ends a dictation. While it is being reworded, it sends your own words. */
+  finish() {
+    if (this.listening) return this.toggle(), true;
+    this.cancel();
+    return false;
+  }
+
+  /** You typed since the last words were filled in, and that counts for more. */
+  get edited() {
+    return this.composer.prompt.value !== this.shown;
   }
 
   /** Names from this chat that speech recognition would not know. */
@@ -58,8 +75,9 @@ export class Dictation {
   }
 
   /** Called by the Mac app with everything said so far. */
-  heard({ text, done, problem }) {
-    if (!this.listening) return;
+  heard({ session, text, done, problem }) {
+    if (!this.listening || session !== this.session) return;
+    if (this.edited) return this.cancel();
     if (text) this.fill(text);
     if (!done) return;
     this.show("off");
@@ -68,22 +86,20 @@ export class Dictation {
   }
 
   async reword(words) {
+    const { session } = this;
     this.show("rewording");
-    const shown = this.composer.prompt.value;
-    try {
-      const { text } = await api.reword(this.chat()?.id ?? "", words);
-      if (this.composer.prompt.value !== shown || text === words) return; // You went on typing.
-      this.fill(text);
-      this.notify("Reworded to be clearer.", "Use my words", () => this.fill(words));
-    } catch {
-      // Your own words are still there, and good enough to send.
-    } finally {
-      this.show("off");
-    }
+    // If it fails, your own words are still there, and good enough to send.
+    const { text } = await api.reword(this.chat()?.id ?? "", words).catch(() => ({ text: words }));
+    if (session !== this.session) return;
+    this.show("off");
+    if (this.edited || text === words) return;
+    this.fill(text);
+    this.notify("Reworded to be clearer.", "Use my words", () => this.fill(words));
   }
 
   fill(text) {
     this.composer.write([this.before, text].filter(Boolean).join(" "));
+    this.shown = this.composer.prompt.value;
   }
 
   show(state) {

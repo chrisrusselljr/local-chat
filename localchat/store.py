@@ -156,6 +156,10 @@ class Store:
             "SELECT json_extract(part.value, '$.id') AS id"
             " FROM messages, json_each(messages.parts) AS part"
             " WHERE json_extract(part.value, '$.type') = 'image'"
+            " UNION SELECT json_extract(part.value, '$.id')"
+            " FROM chats, json_each(chats.queue) AS item,"
+            " json_each(item.value, '$.parts') AS part"
+            " WHERE json_extract(part.value, '$.type') = 'image'"
         )
         return {row["id"] for row in rows}
 
@@ -188,8 +192,7 @@ class Store:
                 ),
             )
             self._db.execute(
-                "UPDATE chats SET updated = ?, archived = NULL WHERE id = ?",
-                (now, chat_id),
+                "UPDATE chats SET updated = ? WHERE id = ?", (now, chat_id)
             )
         return {
             "id": cursor.lastrowid,

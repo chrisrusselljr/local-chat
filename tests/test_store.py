@@ -54,6 +54,11 @@ class StoreTest(TestCase):
         self.store.restore_chat(self.chat)
         self.assertEqual(self.store.chats() + self.store.shelf(), [])
 
+    def test_images_in_the_queue_are_kept(self):
+        image = {"type": "image", "id": "a.png"}
+        self.store.update_chat(self.chat, queue=[{"id": "q", "parts": [image]}])
+        self.assertEqual(self.store.purge(), {"a.png"})
+
     def test_only_a_deleted_chat_can_be_erased(self):
         self.add("Hi")
         self.store.erase_chat(self.chat)
@@ -62,13 +67,15 @@ class StoreTest(TestCase):
         self.store.erase_chat(self.chat)
         self.assertEqual(self.store.shelf() + self.store.messages(self.chat), [])
 
-    def test_an_archived_chat_is_found_by_search_and_returns_when_you_write(self):
+    def test_an_archived_chat_is_found_by_search_(self):
         self.add("The heron")
         self.store.archive_chat(self.chat)
         self.assertEqual(self.store.chats(), [])
         self.assertEqual([c["id"] for c in self.store.shelf()], [self.chat])
         self.assertTrue(self.store.chats("heron")[0]["archived"])
-        self.add("One more thing")
+        self.add("An answer from the queue")
+        self.assertEqual(self.store.chats(), [])
+        self.store.archive_chat(self.chat, False)
         self.assertEqual([c["id"] for c in self.store.chats()], [self.chat])
         self.assertEqual(self.store.shelf(), [])
 

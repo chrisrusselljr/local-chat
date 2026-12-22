@@ -35,7 +35,7 @@ const follower = new Follower($("scroller"), $("thread"), {
 });
 
 const sidebar = new Sidebar({
-  onOpen: open,
+  onOpen: (id, found) => open(id, { found: found.message && found }),
   onArchive: guard(archive),
   onUnarchive: guard((ids) => archive(ids, false)),
   onDelete: guard(remove),
@@ -45,8 +45,8 @@ const sidebar = new Sidebar({
 
 const composer = new Composer({
   onSend: guard(send),
-  onHurry: guard(async () => chat?.queue.length && live && api.sendFirst(chat.id, chat.queue[0].id)),
-  onFinishDictation: () => dictation.state !== "off" && (dictation.listening && dictation.toggle(), true),
+  onHurry: guard(async () => chat?.queue.length && live && hurry(chat.queue[0])),
+  onFinishDictation: () => dictation.finish(),
   onStop: () => api.stop(chat.id),
   onOptions: guard(setOptions),
   onError: (text) => warn(text),
@@ -63,8 +63,9 @@ const handlers = {
   onRetry: guard(retry),
   onContinue: () => send({ text: "Continue", images: [] }),
   onDecide: guard(async (callId, allow, always) => {
+    const { id } = chat;
     if (always) await setOptions({ auto: true });
-    await api.decide(chat.id, callId, allow);
+    await api.decide(id, callId, allow);
     composer.prompt.focus();
   }),
 };
@@ -78,20 +79,24 @@ $("prompt").addEventListener("input", () => {
 
 // -- Opening chats ----------------------------------------------------------
 
+let opening = 0; // Counts up, so that a slow chat does not replace one opened later.
+
 /** With `found`, a search result, go to the words in it. */
-async function open(id, found) {
-  if (id && id === chat?.id && !found?.message) return composer.prompt.focus();
+async function open(id, { found, again = false } = {}) {
+  if (id && id === chat?.id && !found && !again) return composer.prompt.focus();
   follower.rest(); // Keep the place in the chat being left.
-  dictation.cancel();
+  if (!again) dictation.cancel();
+  const turn = ++opening;
   let next = null;
   if (id) {
     try {
       next = await api.chat(id);
     } catch (error) {
-      warn(error.message);
+      if (turn === opening) warn(error.message);
       return sidebar.refresh();
     }
   }
+  if (turn !== opening) return;
   stopWatching();
   live = null;
   chat = next;
@@ -99,7 +104,7 @@ async function open(id, found) {
   hideNotice();
   composer.open(id ?? NEW, chat?.options ?? remembered.get());
   drawThread(found?.message);
-  if (found?.message) showFound(found);
+  if (found) showFound(found);
   sidebar.update({ selected: id });
   if (narrow.matches) showSidebar(false);
   composer.prompt.focus();
@@ -131,6 +136,7 @@ function drawThread(reach) {
 
 function showFound({ message, words }) {
   const node = $("thread").querySelector(`[data-id="${message}"]`);
+  if (node.querySelector(".bubble.long")) node.querySelector(".show-all").click();
   const { top } = mark(node, words) ?? node.getBoundingClientRect();
   follower.moveTo(top - $("scroller").clientHeight / 3);
 }
@@ -188,20 +194,28 @@ function drawContext() {
 /** While a reply is being written, a message waits its turn, or goes `first`. */
 async function send(message, first = false) {
   hideNotice();
+  dictation.cancel();
+  const turn = opening;
+  let here = chat; // You may go to another chat while this waits for the server.
   let sent, reply, queue;
   try {
-    if (!chat) {
-      chat = { ...(await api.createChat(composer.options)), messages: [] };
-      localStorage.setItem("open", chat.id);
-      composer.open(chat.id, chat.options);
-      sidebar.selected = chat.id;
+    if (!here) {
+      here = { ...(await api.createChat(composer.options)), messages: [] };
+      if (turn === opening) {
+        chat = here;
+        localStorage.setItem("open", chat.id);
+        composer.open(chat.id, chat.options);
+        sidebar.selected = chat.id;
+      }
     }
     const when = first ? "first" : "next";
-    ({ message: sent, reply, queue } = await api.send(chat.id, { ...message, when }));
-  } catch (error) {
-    composer.edit(message.text, message.images, message.replace); // Nothing you wrote is lost.
+    ({ message: sent, reply, queue } = await api.send(here.id, { ...message, when }));
+  } catch (error) { // Nothing you wrote is lost.
+    if (chat === here) composer.edit(message.text, message.images, message.replace);
+    else composer.keep(here?.id ?? NEW, message.text);
     throw error;
   }
+  if (chat !== here) return catchUp(here);
   if (queue) {
     chat.queue = queue;
     return drawQueue();
@@ -217,11 +231,18 @@ async function send(message, first = false) {
 async function retry() {
   if (live || !chat) return;
   hideNotice();
-  const { reply } = await api.retry(chat.id);
+  const here = chat;
+  const { reply } = await api.retry(here.id);
+  if (chat !== here) return catchUp(here);
   const last = chat.messages.at(-1);
   if (last.role === "assistant") dropFrom(last.id);
   addMessage(reply);
   begin(reply);
+}
+
+/** Something changed in `here`, which is no longer what the page shows. */
+function catchUp(here) {
+  return chat?.id === here.id ? reopen() : sidebar.refresh();
 }
 
 function begin(reply) {
@@ -277,11 +298,7 @@ function follow() {
   stopWatching = watch(id, onEvent, () => chat?.id === id && reopen());
 }
 
-function reopen() {
-  const { id } = chat;
-  chat = null;
-  return open(id);
-}
+const reopen = () => open(chat.id, { again: true });
 
 function showTitle(title) {
   if (title === chat.title) return;
@@ -292,6 +309,7 @@ function showTitle(title) {
 
 /** Start again from everything so far; what is on screen may be behind. */
 function resume(message) {
+  if (message.id !== chat.messages.at(-1).id) return reopen(); // It has moved on to the next.
   const view = new AssistantMessage(message, handlers);
   live.node.replaceWith(view.node);
   shown.set(message.id, view);
@@ -323,12 +341,24 @@ function carryOn({ message, reply, queue }) {
 /** The reply was stopped or failed, so give back what was waiting for it. */
 async function handBack() {
   if (!chat?.queue.length) return;
-  const waiting = chat.queue;
-  chat.queue = [];
+  const here = chat;
+  const taken = await each(here.queue, ({ id }) => api.unqueue(here.id, id));
+  const waiting = taken.map(({ item }) => item).filter(Boolean); // The rest is being answered.
+  here.queue = [];
+  const text = waiting.map(textOf).filter(Boolean).join("\n\n");
+  if (chat !== here) return composer.keep(here.id, text);
   drawQueue();
+  if (waiting.length < taken.length) reopen();
+  if (!waiting.length) return;
   const images = [...waiting.flatMap(imagesOf), ...composer.images.map(({ id }) => id)];
-  composer.edit([...waiting.map(textOf), composer.prompt.value].filter(Boolean).join("\n\n"), images);
-  await Promise.all(waiting.map((item) => api.unqueue(chat.id, item.id)));
+  composer.edit([text, composer.prompt.value].filter(Boolean).join("\n\n"), images);
+}
+
+/** Answer a queued message now. */
+async function hurry(item) {
+  const here = chat;
+  const { reply } = await api.sendFirst(here.id, item.id);
+  if (reply) catchUp(here); // The reply had just ended, so this one began by itself.
 }
 
 /** Return answers the question, unless you are in the middle of typing. */
@@ -347,10 +377,11 @@ function drawQueue() {
     };
     return el("div", { class: "queued" },
       el("span", {}, `${index ? "Then" : "Next"}: ${textOf(item) || "Image"}`),
-      button("arrowUp", "Send now, instead of waiting", () => api.sendFirst(chat.id, item.id)),
+      button("arrowUp", "Send now, instead of waiting", () => hurry(item)),
       button("close", "Don’t send", async () => {
-        await api.unqueue(chat.id, item.id);
-        chat.queue = chat.queue.filter((other) => other !== item);
+        const here = chat;
+        await api.unqueue(here.id, item.id);
+        here.queue = here.queue.filter((other) => other !== item);
         drawQueue();
       }));
   }));
@@ -360,9 +391,11 @@ function drawQueue() {
 
 async function setOptions(changes) {
   let options = { ...composer.options, ...changes };
-  if (chat) {
-    ({ options } = await api.updateChat(chat.id, { options: changes }));
-    chat.options = options;
+  const here = chat;
+  if (here) {
+    ({ options } = await api.updateChat(here.id, { options: changes }));
+    here.options = options;
+    if (chat !== here) return;
   }
   remembered.set(options);
   composer.setOptions(options);
@@ -656,7 +689,10 @@ const shortcuts = {
   "meta+d": () => dictation.toggle(),
   "meta+shift+c": copyLast,
   "ctrl+meta+a": () => chat && guard(archive)([chat.id]),
-  Escape: () => dictation.listening ? dictation.toggle() : live && api.stop(chat.id),
+  Escape: () => {
+    if (dictation.state !== "off") dictation.finish();
+    else if (live) api.stop(chat.id);
+  },
 };
 
 document.addEventListener("keydown", (event) => {

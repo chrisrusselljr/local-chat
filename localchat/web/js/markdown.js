@@ -76,7 +76,7 @@ export class Prose {
     this.source = source;
     this.freezeFinishedBlocks();
     const rest = source.slice(this.frozen);
-    draw(this.tail, final ? rest : completeInline(rest));
+    draw(this.tail, final ? rest : completeInline(rest), { final });
   }
 
   freezeFinishedBlocks() {
@@ -90,9 +90,9 @@ export class Prose {
   }
 }
 
-function draw(node, source) {
+function draw(node, source, env = {}) {
   const fresh = el("div");
-  fresh.innerHTML = markdown.render(source);
+  fresh.innerHTML = markdown.render(source, env);
   decorate(fresh);
   patch(node, fresh);
 }
@@ -116,6 +116,9 @@ function completeInline(source) {
   const cut = source.lastIndexOf("\n\n") + 1;
   let last = source.slice(cut);
   last = last.replace(/(^|\n)\|[^\n]*[^|\n]$/, "$1"); // A table row arrives whole or not at all.
+  last = last.replace(/(^|\n)\|[^\n]*\|\n?$/, (row, start, at) => // Its heading waits for a second row.
+    /(^|\n)\|[^\n]*$/.test(last.slice(0, at)) ? row : start);
+  last = last.replace(/(^|\n)[ >\t]*(-+|=+)[ \t]*$/, "$1"); // A list item, not an underlined heading.
   last = last.replace(/!?\[([^\]\n]*)(\]\([^)\s]*)?$/, "$1");
   if ((last.match(/`/g) ?? []).length % 2) return source.slice(0, cut) + last + "`";
   last = last.replace(/(^|\s)(\*{1,3}|_{1,3}|~~)$/, "$1");
