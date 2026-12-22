@@ -1,6 +1,6 @@
 """How fast and steady is the interface with a lot of history?
 
-    python3 -B -m bench.interface
+    python3 -B -m bench.interface [name …]
 
 Uses a scripted model, 1,000 chats and one chat of 600 messages, in the web
 engine the app uses. Distances are in pixels: how far the message you were
@@ -71,39 +71,68 @@ class Bench(ServerTestCase):
                 count = 600 if n == 0 else 20
                 rows = []
                 for m in range(count):
-                    text = f"Question {m} of chat {n}: which way?" if m % 2 == 0 else ANSWER.format(n=m)
+                    text = (
+                        f"Question {m} of chat {n}: which way?"
+                        if m % 2 == 0
+                        else ANSWER.format(n=m)
+                    )
                     if (n, m) == (3, 4):
                         text = "Where did the heron nest?"
                     parts = json.dumps([{"type": "text", "text": text}])
-                    rows.append((f"{n:032x}", "user" if m % 2 == 0 else "assistant", parts, '{"status": "done"}', text, when))
-                db.executemany("INSERT INTO messages (chat_id, role, parts, meta, text, created) VALUES (?, ?, ?, ?, ?, ?)", rows)
+                    rows.append(
+                        (
+                            f"{n:032x}",
+                            "user" if m % 2 == 0 else "assistant",
+                            parts,
+                            '{"status": "done"}',
+                            text,
+                            when,
+                        )
+                    )
+                db.executemany(
+                    "INSERT INTO messages (chat_id, role, parts, meta, text, created) VALUES (?, ?, ?, ?, ?, ?)",
+                    rows,
+                )
         self.long, self.other = f"{0:032x}", f"{1:032x}"
 
     def play(self, script: str) -> dict:
         script = "\n// reload\n".join(
-            HELPERS + TOOLS + f'const LONG = "{self.long}", OTHER = "{self.other}";' + part
+            HELPERS
+            + TOOLS
+            + f'const LONG = "{self.long}", OTHER = "{self.other}";'
+            + part
             for part in script.split("\n// reload\n")
         )
         with tempfile.NamedTemporaryFile("w", suffix=".js") as file:
             file.write(script)
             file.flush()
-            done = subprocess.run(["build/webview", f"http://{self.host}/", file.name], capture_output=True, text=True, timeout=60)
+            done = subprocess.run(
+                ["build/webview", f"http://{self.host}/", file.name],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
         if done.returncode:
             return {"failed": done.stdout.strip()[-160:]}
         return json.loads(done.stdout.strip().splitlines()[-1])
 
     def test_all(self):
-        results = {}
-        for name, script in SCRIPTS.items():
-            self.model.steps = [slowly(ANSWER.format(n=7) * 12)] if "stream" in name else []
-            results[name] = self.play(script)
-            print(f"{name:12}", json.dumps(results[name]), flush=True)
+        for name in sys.argv[1:] or SCRIPTS:
+            script = SCRIPTS[name]
+            self.model.steps = (
+                [slowly("Fresh words. " + ANSWER.format(n=7) * 12)]
+                if "stream" in name
+                else []
+            )
+            print(f"{name:12}", json.dumps(self.play(script)), flush=True)
         clock = time.perf_counter()
         for _ in range(10):
             self.call("GET", "/api/chats?q=heron")
-        print("search over 20,000 messages:", round((time.perf_counter() - clock) * 100), "ms")
-        if len(sys.argv) > 1:
-            open(sys.argv[1], "w").write(json.dumps(results, indent=1))
+        print(
+            "search over 20,000 messages:",
+            round((time.perf_counter() - clock) * 100),
+            "ms",
+        )
 
 
 def slowly(text: str):
@@ -188,7 +217,7 @@ SCRIPTS = {
     """,
     "find": """
         await until(() => $(`.chat-row a[href="#${LONG}"]`));
-        $("#search").value = "Question 101 of chat 0"; $("#search").value = "heron nest"; $("#search").dispatchEvent(new Event("input"));
+        $("#search").value = "heron nest"; $("#search").dispatchEvent(new Event("input"));
         await until(() => all(".chat-row").length === 1); $(".chat-row a").click();
         await until(() => all(".message").length > 5); await pause(500);
         const hit = all(".message").find((m) => m.textContent.includes("heron")), box = hit.getBoundingClientRect(), view = scroller.getBoundingClientRect();

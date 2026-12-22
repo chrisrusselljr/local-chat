@@ -69,7 +69,8 @@ class Store:
     # -- Chats -------------------------------------------------------------
 
     def chats(self, query: str = "") -> list[dict]:
-        """Newest first. With a query, match titles and message text."""
+        """Newest first. With a query, match titles and message text, and say which
+        message matched last."""
         if not query:
             rows = self._all(
                 "SELECT id, title, updated, '' AS snippet FROM chats"
@@ -78,16 +79,17 @@ class Store:
             return [dict(row) for row in rows]
         pattern = "%" + _escape_like(query) + "%"
         rows = self._all(
-            "SELECT c.id, c.title, c.updated, COALESCE((SELECT m.text FROM messages m"
-            "  WHERE m.chat_id = c.id AND m.text LIKE :q ESCAPE '\\'"
-            "  ORDER BY m.id DESC LIMIT 1), '') AS snippet"
-            " FROM chats c WHERE c.deleted IS NULL"
-            " AND (c.title LIKE :q ESCAPE '\\' OR snippet != '')"
+            "SELECT c.id, c.title, c.updated, m.id AS message, m.text AS snippet"
+            " FROM chats c LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages"
+            "  WHERE chat_id = c.id AND text LIKE :q ESCAPE '\\')"
+            " WHERE c.deleted IS NULL"
+            " AND (c.title LIKE :q ESCAPE '\\' OR m.id IS NOT NULL)"
             " ORDER BY c.updated DESC",
             {"q": pattern},
         )
         return [
-            {**dict(row), "snippet": _snippet(row["snippet"], query)} for row in rows
+            {**dict(row), "snippet": _snippet(row["snippet"] or "", query)}
+            for row in rows
         ]
 
     def create_chat(self, options: dict | None = None) -> dict:

@@ -33,6 +33,9 @@ class StoreTest(TestCase):
         found = self.store.chats("100%")
         self.assertEqual([c["id"] for c in found], [self.chat])
         self.assertIn("100% off", found[0]["snippet"])
+        self.assertIn(
+            found[0]["message"], [m["id"] for m in self.store.messages(found[0]["id"])]
+        )
         self.assertEqual(self.store.chats("100_"), [])
 
     def test_a_deleted_chat_can_come_back_until_it_is_purged(self):

@@ -5,8 +5,9 @@ import { chip, Composer } from "./composer.js";
 import { $, dress, el, icon } from "./dom.js";
 import { ask, isMenuOpen, openMenu, tell } from "./menu.js";
 import { AssistantMessage, textOf, userMessage } from "./messages.js";
+import { mark, unmark } from "./find.js";
 import { getAttention, saveFile } from "./native.js";
-import { Follower } from "./scroll.js";
+import { Follower, places } from "./scroll.js";
 import { Sidebar } from "./sidebar.js";
 
 const PAGE = 40; // Messages drawn at once; earlier ones load as you scroll up.
@@ -26,8 +27,9 @@ const remembered = {
   set: ({ auto, ...options }) => localStorage.setItem("options", JSON.stringify(options)),
 };
 
-const follower = new Follower($("scroller"), $("thread"), (following) => {
-  $("to-bottom").hidden = following;
+const follower = new Follower($("scroller"), $("thread"), {
+  onChange: (following) => ($("to-bottom").hidden = following),
+  onRest: (place) => chat && places.set(chat.id, place),
 });
 
 const sidebar = new Sidebar({ onOpen: open, onDelete: remove });
@@ -56,8 +58,10 @@ const handlers = {
 
 // -- Opening chats ----------------------------------------------------------
 
-async function open(id) {
-  if (id && id === chat?.id) return composer.prompt.focus();
+/** With `found`, a search result, go to the words in it. */
+async function open(id, found) {
+  if (id && id === chat?.id && !found?.message) return composer.prompt.focus();
+  follower.rest(); // Keep the place in the chat being left.
   let next = null;
   if (id) {
     try {
@@ -73,23 +77,35 @@ async function open(id) {
   localStorage.setItem("open", id ?? "");
   hideNotice();
   composer.open(id ?? NEW, chat?.options ?? remembered.get());
-  drawThread();
+  drawThread(found?.message);
+  if (found?.message) showFound(found);
   sidebar.update({ selected: id });
   if (narrow.matches) showSidebar(false);
   composer.prompt.focus();
 }
 
-function drawThread() {
+/** Draws the end of the chat, and as far back as `reach` or your last place in it. */
+function drawThread(reach) {
   const messages = chat?.messages ?? [];
+  const place = chat && places.get(chat.id);
+  const target = messages.findIndex(({ id }) => id === (reach ?? place?.id));
   firstShown = Math.max(0, messages.length - PAGE);
+  if (target >= 0) firstShown = Math.max(0, Math.min(firstShown, target - PAGE / 4));
+  unmark();
   $("thread").replaceChildren(...messages.slice(firstShown).map(drawMessage));
   drawEarlierButton();
   $("welcome").hidden = messages.length > 0;
   drawHeader();
   setLive(messages.at(-1)?.meta.status === "running" ? shown.get(messages.at(-1).id) : null);
-  follower.toBottom();
+  if (!place || !follower.goTo(place)) follower.toBottom();
   if (live) follow();
   else if (chat) sendQueued(messages.at(-1)?.meta.status);
+}
+
+function showFound({ message, words }) {
+  const node = $("thread").querySelector(`[data-id="${message}"]`);
+  const { top } = mark(node, words) ?? node.getBoundingClientRect();
+  follower.moveTo(top - $("scroller").clientHeight / 3);
 }
 
 const shown = new Map(); // Message id → its AssistantMessage.

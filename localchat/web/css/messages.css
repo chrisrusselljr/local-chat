@@ -515,3 +515,9 @@
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Words you searched for. */
+::highlight(found) {
+  background: var(--accent);
+  color: var(--on-accent);
+}

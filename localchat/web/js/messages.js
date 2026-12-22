@@ -35,7 +35,7 @@ const answerStart = ({ parts }) => {
 export function userMessage(message, { onEdit }) {
   const text = textOf(message);
   const images = message.parts.filter((part) => part.type === "image");
-  const node = el("article", { class: "message user", "aria-label": "You" });
+  const node = el("article", { class: "message user", "aria-label": "You", "data-id": message.id });
   if (images.length) {
     node.append(el("div", { class: "images" },
       ...images.map(({ id }) => el("img", { src: `/images/${id}`, alt: "Attached image" }))));
@@ -71,7 +71,7 @@ export class AssistantMessage {
     this.body = el("div");
     this.footer = el("div");
     this.plan = el("div", { class: "plan", hidden: true });
-    this.node = el("article", { class: "message assistant", "aria-label": "Reply" },
+    this.node = el("article", { class: "message assistant", "aria-label": "Reply", "data-id": message.id },
       this.plan, this.body, this.footer);
     this.dirty = new Set();
     this.drawPlan();

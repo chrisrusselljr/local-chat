@@ -16,7 +16,7 @@ export class Sidebar {
     });
     $("search").addEventListener("keydown", (event) => {
       if (event.key === "Escape") this.clearSearch();
-      if (event.key === "Enter" && this.chats[0]) onOpen(this.chats[0].id);
+      if (event.key === "Enter" && this.chats[0]) this.open(this.chats[0]);
     });
   }
 
@@ -61,7 +61,13 @@ export class Sidebar {
     $("chats").replaceChildren(...rows);
   }
 
-  row({ id, title, snippet }) {
+  /** A search result opens at the words that were found. */
+  open({ id, message }) {
+    this.handlers.onOpen(id, { message, words: this.query });
+  }
+
+  row(chat) {
+    const { id, title, snippet } = chat;
     const current = id === this.selected;
     const remove = el("button", { type: "button", class: "icon-button", title: `Delete “${title}”` });
     dress(remove, "trash");
@@ -70,7 +76,7 @@ export class Sidebar {
       el("span", {}, title), snippet ? el("small", {}, snippet) : null);
     link.addEventListener("click", (event) => {
       event.preventDefault();
-      this.handlers.onOpen(id);
+      this.open(chat);
     });
     const activity = this.active[id];
     return el("div", { class: current ? "chat-row selected" : "chat-row" }, link,

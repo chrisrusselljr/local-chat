@@ -1,6 +1,7 @@
 """The interface, driven in the same web engine the Mac app uses."""
 
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -52,8 +53,10 @@ class InterfaceTest(ServerTestCase):
             subprocess.run(["swiftc", str(source), "-o", str(RUNNER)], check=True)
 
     def check(self, script: str) -> None:
+        """Run `script` in the page. A “// reload” line reloads before the rest."""
+        visits = re.split(r"\n *// reload\n", script)
         with tempfile.NamedTemporaryFile("w", suffix=".js") as file:
-            file.write(HELPERS + script)
+            file.write("\n// reload\n".join(HELPERS + visit for visit in visits))
             file.flush()
             result = subprocess.run(
                 [RUNNER, f"http://{self.host}/", file.name],
@@ -241,6 +244,85 @@ class InterfaceTest(ServerTestCase):
             await until(() => !$(".chat-row"));
             await press("Undo");
             await until(() => $(".prose")?.textContent.trim() === "Keep me");
+        """
+        )
+
+    def long_chat(self, title: str, messages: int = 60) -> str:
+        chat = self.store.create_chat()["id"]
+        self.store.update_chat(chat, title=title)
+        for n in range(messages):
+            role = "assistant" if n % 2 else "user"
+            text = f"{title} message {n}. " + "It goes on for a while. " * 30
+            parts = [{"type": "text", "text": text}]
+            self.store.add_message(chat, role, parts, {"status": "done"})
+        return chat
+
+    PLACE = """
+        const scroller = $("#scroller"), pause = (ms) => new Promise((done) => setTimeout(done, ms));
+        const show = async (title) => {
+          (await until(() => $(`.chat-row a[title="${title}"]`))).click();
+          await until(() => $("#title").textContent === title);
+        };
+        const top = (n) => Math.round(all(".message").find((m) => m.textContent.includes(` message ${n}.`))
+          ?.getBoundingClientRect().top);
+        const atEnd = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 2;
+    """
+
+    def test_your_place_is_kept_through_other_chats_and_a_restart(self):
+        self.long_chat("Short", 6)
+        self.long_chat("Long")
+        self.check(
+            self.PLACE
+            + """
+            await show("Long");
+            equal(atEnd(), true);
+            while (!top(12)) { scroller.scrollTop -= 200; await pause(5); }
+            scroller.scrollTop += top(12) - 150;
+            await pause(200);
+            const before = top(12);
+            sessionStorage.setItem("before", before);
+            await show("Short");
+            equal(atEnd(), true);
+            await show("Long");
+            equal(top(12), before);
+            equal($("#to-bottom").hidden, false);
+            // reload
+"""
+            + self.PLACE
+            + """
+            await until(() => top(12));
+            equal(top(12), Number(sessionStorage.getItem("before")));
+            $("#to-bottom").click();
+            await pause(200);
+            equal(atEnd(), true);
+            // reload
+"""
+            + self.PLACE
+            + """
+            await until(() => top(59));
+            equal(atEnd(), true);
+        """
+        )
+
+    def test_a_search_result_opens_at_the_words(self):
+        chat = self.long_chat("Long")
+        self.store.save_message(
+            self.store.messages(chat)[3]
+            | {"parts": [{"type": "text", "text": "The **heron** nests in reeds."}]}
+        )
+        self.long_chat("Other")
+        self.check(
+            self.PLACE
+            + """
+            $("#search").value = "heron";
+            $("#search").dispatchEvent(new Event("input"));
+            await until(() => all(".chat-row").length === 1);
+            $(".chat-row a").click();
+            const word = await until(() => $(".prose strong"));
+            await pause(200);
+            const { top: y, bottom } = word.getBoundingClientRect(), view = scroller.getBoundingClientRect();
+            equal([y > view.top, bottom < view.bottom], [true, true]);
+            equal([...CSS.highlights.get("found")].map(String), ["heron"]);
         """
         )
 
