@@ -265,12 +265,23 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
             NSApp.requestUserAttention(.informationalRequest)  // Does nothing while active.
         case "chooseFolder":
             return chooseFolder { reply($0, nil) }
+        case "copy":
+            copy(html: body["html"] ?? "", text: body["text"] ?? "")
         case "saveFile":
             save(body["text"] ?? "", as: body["name"] ?? "Chat.md")
         default:
             return reply(nil, "Unknown action")
         }
         reply(nil, nil)
+    }
+
+    /// Without a font, Mail and TextEdit would paste it in Times.
+    private func copy(html: String, text: String) {
+        let font = "font-family: Helvetica, Arial, sans-serif"
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString("<meta charset=\"utf-8\"><div style=\"\(font)\">\(html)</div>", forType: .html)
+        pasteboard.setString(text, forType: .string)
     }
 
     private func chooseFolder(_ done: @escaping (String?) -> Void) {

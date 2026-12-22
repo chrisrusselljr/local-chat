@@ -4,7 +4,7 @@ import { el } from "./dom.js";
 import { ask } from "./menu.js";
 
 const bridge = window.webkit?.messageHandlers?.app;
-const isNative = Boolean(bridge);
+export const isNative = Boolean(bridge);
 
 /** Ask for a folder. Resolves to a path, or null when cancelled. */
 export function chooseFolder() {
@@ -17,6 +17,18 @@ export function saveFile(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
   el("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/**
+ * Put formatted and plain text on the clipboard. WebKit would rewrite the HTML
+ * with this window's colours, so in dark mode it would paste as white text.
+ */
+export function writeClipboard(html, text) {
+  if (isNative) return bridge.postMessage({ action: "copy", html, text });
+  const blob = (type, content) => new Blob([content], { type });
+  return navigator.clipboard.write([
+    new ClipboardItem({ "text/html": blob("text/html", html), "text/plain": blob("text/plain", text) }),
+  ]);
 }
 
 /** Bounce the Dock icon once if you are in another app. */

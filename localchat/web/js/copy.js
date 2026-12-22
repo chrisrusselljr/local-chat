@@ -5,15 +5,13 @@
  */
 
 import { el } from "./dom.js";
+import { isNative, writeClipboard } from "./native.js";
 
 /** Copy drawn Markdown: one or more `.prose` nodes. */
 export async function copyFormatted(nodes) {
   const root = el("div", {}, ...nodes.map((node) => node.cloneNode(true)));
   const { html, text } = portable(root);
-  const blob = (type, content) => new Blob([content], { type });
-  await navigator.clipboard.write([
-    new ClipboardItem({ "text/html": blob("text/html", html), "text/plain": blob("text/plain", text) }),
-  ]);
+  await writeClipboard(html, text);
 }
 
 export function copyButton(copy, label = "Copy") {
@@ -46,6 +44,7 @@ document.addEventListener("copy", (event) => {
   const { html, text } = portable(el("div", {}, withSurroundings(range, around)));
   event.clipboardData.setData("text/html", html);
   event.clipboardData.setData("text/plain", text);
+  if (isNative) setTimeout(() => writeClipboard(html, text)); // After WebKit has written its own version.
 });
 
 /** Several bullets or rows need their list or table around them. A few words from one do not. */
