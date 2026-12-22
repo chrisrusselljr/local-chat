@@ -115,6 +115,25 @@ class CompactionTest(TestCase):
         self.add("user", "Shorten it")
         self.assertIn("The long draft", json.dumps(self.build(history)))
 
+    def test_with_a_folder_it_is_reminded_to_plan_after_a_first_look(self):
+        def look(name):
+            return {
+                "type": "tool",
+                "id": name,
+                "name": name,
+                "args": "{}",
+                "step": True,
+            }
+
+        history = self.history(12000)
+        self.add("user", "Do three things")
+        self.add("assistant", look("list_files"), look("read_file"))
+        self.assertNotIn("Automatic note", json.dumps(self.build(history)))
+        self.store.update_chat(self.chat, options={"folder": str(self.folder)})
+        messages = self.build(history)["messages"]
+        noted = ["Automatic note" in message["content"] for message in messages]
+        self.assertEqual(noted, [False, False, False, True, False, False])
+
     def test_one_message_that_cannot_fit_is_explained(self):
         history = self.history(4000)
         self.add("user", words(20000))

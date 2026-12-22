@@ -6,7 +6,8 @@ from . import Action, Context, Tool, ToolError
 
 
 def make_plan(context: Context, steps: list) -> Action:
-    steps = [str(step).strip()[:120] for step in steps if str(step).strip()]
+    steps = [str(step).replace("`", "").strip()[:120] for step in steps]
+    steps = [step for step in steps if step]
     if not 2 <= len(steps) <= 10:
         raise ToolError("A plan has 2 to 10 steps.")
 

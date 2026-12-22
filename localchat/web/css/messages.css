@@ -381,6 +381,11 @@
   font-weight: 600;
 }
 
+.plan [open] .when-closed,
+.plan :not([open]) > summary .when-open {
+  display: none;
+}
+
 .plan summary small {
   flex: none;
   margin-left: auto;

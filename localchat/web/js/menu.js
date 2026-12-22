@@ -4,6 +4,7 @@ import { $, el } from "./dom.js";
 
 const menu = $("menu");
 let opener = null;
+let before = null; // What had the focus, usually the message box.
 
 export const isMenuOpen = () => !menu.hidden;
 
@@ -11,12 +12,14 @@ export const isMenuOpen = () => !menu.hidden;
 export function openMenu(anchor, items) {
   if (isMenuOpen() && opener === anchor) return closeMenu();
   opener = anchor;
+  before = document.activeElement;
   menu.replaceChildren(...items.map(({ label, detail, checked, action }) =>
     el("button", {
       type: "button",
       role: checked === undefined ? "menuitem" : "menuitemradio",
       "aria-checked": checked === undefined ? undefined : String(checked),
-      onclick: () => (closeMenu(), action()),
+      // After a click, typing continues where it was. After a key press, the button keeps the focus.
+      onclick: (event) => (closeMenu(event.detail ? before : opener), action()),
     }, label, detail ? el("small", {}, detail) : null)));
   menu.hidden = false;
   const box = anchor.getBoundingClientRect();
@@ -26,10 +29,10 @@ export function openMenu(anchor, items) {
   (menu.querySelector("[aria-checked=true]") ?? menu.firstElementChild).focus();
 }
 
-export function closeMenu() {
+export function closeMenu(focus = opener) {
   if (menu.hidden) return;
   menu.hidden = true;
-  opener?.focus();
+  focus?.focus();
 }
 
 document.addEventListener("pointerdown", (event) => {

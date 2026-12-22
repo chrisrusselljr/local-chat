@@ -29,7 +29,7 @@ def run_command(
         raise ToolError("command must not be empty.")
     seconds = min(max(1, timeout_seconds), MAX_SECONDS)
     return Action(
-        title=f"Run {_first_line(command)}",
+        title=f"Run {_on_one_line(command)}",
         detail=command,
         needs_approval=True,
         run=lambda: _execute(context, command, seconds),
@@ -43,9 +43,9 @@ def _without_cd(command: str, folder) -> str:
     return command
 
 
-def _first_line(command: str, limit: int = 80) -> str:
-    line = command.splitlines()[0]
-    return line if line == command and len(line) <= limit else f"{line[:limit]}…"
+def _on_one_line(command: str, limit: int = 80) -> str:
+    line = " ".join(command.split())
+    return line if len(line) <= limit else f"{line[:limit]}…"
 
 
 def _execute(context: Context, command: str, seconds: int) -> str:

@@ -436,7 +436,7 @@ async function refreshState() {
     state = { model: { state: "error", detail: error.message }, active: {} };
   }
   const ended = Object.keys(sidebar.active).some((id) => !state.active[id]); // It may have a title now.
-  const unknown = Object.keys(state.active).some((id) => !sidebar.has(id)); // Started by Claude.
+  const unknown = Object.keys(state.active).some((id) => !sidebar.knows(id)); // New, or started by Claude.
   sidebar.update({ active: state.active });
   if (ended || unknown) sidebar.refresh();
   if (JSON.stringify(state.model) !== JSON.stringify(model)) {

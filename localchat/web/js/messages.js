@@ -128,7 +128,9 @@ export class AssistantMessage {
     const open = this.plan.firstElementChild?.open ?? true;
     this.plan.hidden = false;
     this.plan.replaceChildren(el("details", { open },
-      el("summary", {}, el("strong", {}, current < 0 ? "Plan" : steps[current].text),
+      el("summary", {},
+        el("strong", { class: "when-open" }, "Plan"),
+        el("strong", { class: "when-closed" }, steps[current]?.text ?? "Plan"),
         el("small", {}, `${done} of ${steps.length} done`)),
       el("ol", {}, ...steps.map((step, index) => {
         const state = step.done ? "done" : index === current ? "current" : "todo";

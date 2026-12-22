@@ -81,7 +81,8 @@ class ToolUseTest(TestCase):
         reply = self.ask(engine, chat)
         self.assertEqual(plain_text(reply["parts"]), "Fruit")
         last = engine.model.requests[-1]["messages"][-1]
-        self.assertEqual((last["role"], last["content"]), ("tool", "1\tapple"))
+        self.assertEqual(last["role"], "tool")
+        self.assertTrue(last["content"].startswith("1\tapple"))
 
     def test_changes_wait_for_a_yes(self):
         write = {"path": "a.txt", "content": "pear\n"}

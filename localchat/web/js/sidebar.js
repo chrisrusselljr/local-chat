@@ -37,9 +37,9 @@ export class Sidebar {
     this.draw();
   }
 
-  /** Whether a chat is listed. During a search the list is not complete. */
-  has(id) {
-    return Boolean(this.query) || this.chats.some((chat) => chat.id === id);
+  /** Whether a chat is listed by name. During a search the list is not complete. */
+  knows(id) {
+    return Boolean(this.query) || this.chats.some((chat) => chat.id === id && chat.title !== "New chat");
   }
 
   update({ selected = this.selected, active = this.active }) {
