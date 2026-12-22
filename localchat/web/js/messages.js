@@ -123,7 +123,10 @@ export class AssistantMessage {
   drawPlan() {
     const steps = this.message.meta.plan;
     if (!steps) return;
-    const current = this.live ? steps.findIndex(({ done }) => !done) : -1;
+    // The model sometimes ticks steps out of order, so look after the last one it finished.
+    const last = steps.findLastIndex((step) => step.done);
+    const next = steps.findIndex((step, index) => index > last && !step.done);
+    const current = this.live ? next : -1;
     const done = steps.filter((step) => step.done).length;
     const open = this.plan.firstElementChild?.open ?? true;
     this.plan.hidden = false;
