@@ -201,6 +201,17 @@ git clone https://github.com/chrisrusselljr/local-chat.git && cd local-chat && m
 server uses only Python's standard library, the interface is plain JavaScript, and the
 window is a small Swift program.
 
+## Who made it
+
+Local Chat is by [Chris Russell Jr.](https://www.chrisrusselljr.com), a software engineer
+who builds AI agents. The story behind it is in
+[Why I Run a Local LLM Next to Claude](https://www.chrisrusselljr.com/blog/local-llm-next-to-claude/).
+
+For what comes next, follow on [GitHub](https://github.com/chrisrusselljr),
+[LinkedIn](https://www.linkedin.com/in/chrisrusselljr/) or
+[X](https://x.com/chrisrusselljr), or subscribe to the
+[blog's feed](https://www.chrisrusselljr.com/rss.xml).
+
 ## Licence
 
 [MIT](LICENSE). It includes [other open source projects](docs/third-party.md). Models are
