@@ -10,7 +10,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from .support import call, say, think, unfinished
+from .support import call, say, slowly, think, unfinished
 from .test_server import ServerTestCase
 
 ROOT = Path(__file__).parent.parent
@@ -427,6 +427,50 @@ class InterfaceTest(ServerTestCase):
             + """
             await until(() => top(59));
             equal(atEnd(), true);
+        """
+        )
+
+    def test_you_can_scroll_select_and_copy_while_code_is_being_written(self):
+        wide = "x = " + "1 + " * 200 + "1"
+        self.model.steps = [
+            unfinished(f"```python\n{wide}\n" + "y = 2\n" * 60, more="z = 3\n")
+        ]
+        self.check(
+            self.PLACE
+            + """
+            let copied;
+            Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => (copied = text) } });
+            const swipe = (by, times) => webkit.messageHandlers.trackpad.postMessage({ x: 640, y: 300, by, times });
+            send("Go");
+            const code = await until(() => $(".prose pre")), place = () => Math.round(code.getBoundingClientRect().top);
+            await until(atEnd);
+            const before = place();
+            await swipe(4, 25);
+            equal([place() > before + 60, atEnd()], [true, false]);
+            const still = place(), length = code.textContent.length;
+            code.scrollLeft = 90;
+            getSelection().selectAllChildren(code.querySelector(".hljs-number"));
+            await until(() => code.textContent.length > length + 200);
+            equal([place(), code.isConnected, code.scrollLeft, getSelection().toString()], [still, true, 90, "1"]);
+            await press("Copy");
+            await until(() => copied?.startsWith("x = 1") && copied.length > length);
+            await swipe(-300, 60);
+            await pause(300);
+            equal(atEnd(), true);
+        """
+        )
+
+    def test_half_typed_markdown_never_flashes_by(self):
+        text = "Use:\n\n```sh\nls\n```\n\nThen **bold** and `code`:\n\n~~~js\n1\n~~~\n"
+        self.model.steps = [slowly(text)]
+        self.check(
+            """
+            const seen = new Set();
+            new MutationObserver(() => seen.add($(".prose")?.innerText)).observe($("#thread"), { subtree: true, childList: true, characterData: true });
+            send("Go");
+            await settled();
+            equal([...seen].filter((text) => /[`~*]/.test(text)), []);
+            equal(all(".prose .code header").map((h) => h.firstChild.textContent), ["sh", "js"]);
         """
         )
 

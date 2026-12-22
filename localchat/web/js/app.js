@@ -329,9 +329,9 @@ function drawQueue() {
       el("span", {}, `${index ? "Then" : "Next"}: ${textOf(item) || "Image"}`),
       button("arrowUp", "Send now, instead of waiting", () => api.sendFirst(chat.id, item.id)),
       button("close", "Don’t send", async () => {
+        await api.unqueue(chat.id, item.id);
         chat.queue = chat.queue.filter((other) => other !== item);
         drawQueue();
-        await api.unqueue(chat.id, item.id);
       }));
   }));
 }

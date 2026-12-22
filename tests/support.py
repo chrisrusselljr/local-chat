@@ -50,12 +50,20 @@ def _end(reason: str) -> dict:
     return {"choices": [{"delta": {}, "finish_reason": reason}], "timings": timings}
 
 
-def unfinished(text: str):
-    """A step that writes `text` and then goes on until it is stopped."""
+def slowly(text: str):
+    """About 250 small pieces a second, five times faster than the real model."""
+    for start in range(0, len(text), 4):
+        time.sleep(0.004)
+        yield _chunk(content=text[start : start + 4])
+    yield _end("stop")
+
+
+def unfinished(text: str, more: str = ""):
+    """A step that writes `text`, and then `more` over and over until it is stopped."""
     yield _chunk(content=text)
     while True:
         time.sleep(0.01)
-        yield _chunk(content="")
+        yield _chunk(content=more)
 
 
 class FakeModel:

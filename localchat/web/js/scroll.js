@@ -28,6 +28,7 @@ export class Follower {
     this.place = null;
     this.lastTop = this.lastHeight = this.lastWidth = 0;
     scroller.addEventListener("scroll", () => this.onScroll(), { passive: true });
+    scroller.addEventListener("wheel", (event) => this.onWheel(event), { passive: true });
     const observer = new ResizeObserver(() => this.onResize());
     observer.observe(content);
     observer.observe(scroller);
@@ -44,15 +45,21 @@ export class Follower {
     this.timer = setTimeout(() => this.rest(), 120);
   }
 
+  /** This comes before the page moves, so new words cannot undo the first bit of a scroll. */
+  onWheel({ deltaY, deltaX }) {
+    if (deltaY < 0 && -deltaY > Math.abs(deltaX) && this.scroller.scrollTop > 0) this.set(false);
+  }
+
   /** Every automatic move lands exactly at the end, so an upward one is the reader's. */
   notice() {
     const { scrollTop, scrollHeight } = this.scroller;
     // Shrinking content pulls the view up too; only a real scroll lets go.
     const movedUp = scrollTop < this.lastTop - 2 && scrollHeight >= this.lastHeight;
+    const movedDown = scrollTop > this.lastTop;
     this.lastTop = scrollTop;
     this.lastHeight = scrollHeight;
     if (movedUp && this.distance > 2) this.set(false);
-    else if (this.distance < NEAR) this.set(true);
+    else if (movedDown && this.distance < NEAR) this.set(true);
   }
 
   rest() {

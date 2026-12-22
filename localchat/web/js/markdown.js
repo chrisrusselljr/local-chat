@@ -2,13 +2,15 @@
  * Markdown that streams smoothly.
  *
  * While a reply grows, only its last block can still change. `Prose` freezes
- * every finished block and redraws just the tail, so the cost of a new word
- * does not depend on how long the reply already is.
+ * every finished block and patches just the tail, so the cost of a new word
+ * does not depend on how long the reply already is, and nothing you are
+ * selecting or scrolling is replaced under your hands.
  */
 
 import { copyButton } from "./copy.js";
 import { el } from "./dom.js";
 import { fence, isProse } from "./fence.js";
+import { patch } from "./patch.js";
 
 // Line breaks are kept, as models mean them: sign-offs, addresses, verse.
 const markdown = window.markdownit({ html: false, breaks: true, linkify: true, highlight });
@@ -36,7 +38,23 @@ for (const [languageName, names] of Object.entries(RELATIVES)) window.hljs.regis
 
 function highlight(code, language) {
   if (!window.hljs.getLanguage(language) || code.length > HIGHLIGHT_LIMIT) return "";
-  return window.hljs.highlight(code, { language, ignoreIllegals: true }).value;
+  return code.split(STRETCH).map((stretch) => colour(stretch, language)).join("");
+}
+
+/**
+ * Code grows at its end, so stretches seen before are not coloured again. One ends
+ * where an unindented line follows a gap, which is rarely inside a string or comment.
+ */
+const STRETCH = /(?<=\n\n)(?=[^\s])/;
+const coloured = new Map();
+
+function colour(code, language) {
+  const key = `${language}\n${code}`;
+  if (!coloured.has(key)) {
+    if (coloured.size > 500) coloured.clear();
+    coloured.set(key, window.hljs.highlight(code, { language, ignoreIllegals: true }).value);
+  }
+  return coloured.get(key);
 }
 
 export class Prose {
@@ -52,25 +70,31 @@ export class Prose {
   update(source, { final = false } = {}) {
     if (!source.startsWith(this.source)) {
       this.frozen = 0;
+      this.tail = el("div");
       this.node.replaceChildren(this.tail);
     }
     this.source = source;
     this.freezeFinishedBlocks();
     const rest = source.slice(this.frozen);
-    this.tail.innerHTML = markdown.render(final ? rest : completeInline(rest));
-    decorate(this.tail);
+    draw(this.tail, final ? rest : completeInline(rest));
   }
 
   freezeFinishedBlocks() {
     const rest = this.source.slice(this.frozen);
     const start = lastBlockStart(rest);
     if (!start) return;
-    const block = el("div");
-    block.innerHTML = markdown.render(rest.slice(0, start));
-    decorate(block);
-    this.tail.before(block);
+    draw(this.tail, rest.slice(0, start));
+    this.tail = el("div");
+    this.node.append(this.tail);
     this.frozen += start;
   }
+}
+
+function draw(node, source) {
+  const fresh = el("div");
+  fresh.innerHTML = markdown.render(source);
+  decorate(fresh);
+  patch(node, fresh);
 }
 
 /** Offset of the last top-level block; everything before it is settled. */
@@ -87,6 +111,7 @@ function lastBlockStart(source) {
 
 /** Hide or close half-typed bold, code, links and table rows so raw symbols never flash by. */
 function completeInline(source) {
+  source = source.replace(/(^|\n)[ >\t]*(`{1,2}|~{1,2}|(`{3,}|~{3,})[^\n`]*)$/, "$1"); // A fence.
   if (markdown.parse(source, {}).some(({ meta }) => meta?.open)) return source; // Inside code.
   const cut = source.lastIndexOf("\n\n") + 1;
   let last = source.slice(cut);
@@ -112,7 +137,8 @@ function decorate(root) {
     const code = pre.firstElementChild;
     const language = /language-(\S+)/.exec(code.className)?.[1] ?? "";
     // No last line break: pasted into a terminal, it would run the command.
-    const copy = () => navigator.clipboard.writeText(code.textContent.replace(/\n$/, ""));
+    const copy = (button) => navigator.clipboard.writeText(
+      button.closest(".code").querySelector("pre").textContent.replace(/\n$/, ""));
     const frame = el("div", { class: isProse(language) ? "code wraps" : "code" },
       el("header", {}, language, copyButton(copy)));
     pre.replaceWith(frame);

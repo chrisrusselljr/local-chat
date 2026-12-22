@@ -18,7 +18,7 @@ export function copyButton(copy, label = "Copy") {
   const button = el("button", { type: "button", class: "text-button" }, label);
   button.addEventListener("click", async () => {
     try {
-      await copy();
+      await copy(button);
       button.textContent = "Copied";
     } catch {
       button.textContent = "Couldn’t copy";

@@ -1,13 +1,15 @@
 // Opens a page in the same web engine as the app, runs a script in it, and
 // prints what the script returns. With an image path, also takes a picture. A line
 // that says “// reload” in the script reloads the page before the rest runs.
+// Scripts can scroll like a trackpad does, which a page cannot do by itself:
+// `await webkit.messageHandlers.trackpad.postMessage({x, y, by, times})`.
 //
 //     webview URL SCRIPT_FILE [WIDTH HEIGHT IMAGE.png [dark|light]]
 
 import AppKit
 import WebKit
 
-final class Runner: NSObject, WKNavigationDelegate {
+final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     let arguments = CommandLine.arguments
     let web: WKWebView
     let window: NSWindow
@@ -26,6 +28,8 @@ final class Runner: NSObject, WKNavigationDelegate {
             contentRect: web.frame, styleMask: .borderless, backing: .buffered, defer: false)
         super.init()
         web.navigationDelegate = self
+        web.configuration.userContentController.addScriptMessageHandler(
+            self, contentWorld: .page, name: "trackpad")
         // Pages in a window that cannot be seen are paused, unless told otherwise.
         window.contentView = web
         window.setFrameOrigin(NSPoint(x: -20_000, y: 0))
@@ -58,6 +62,30 @@ final class Runner: NSObject, WKNavigationDelegate {
                 exit(1)
             }
         }
+    }
+
+    /// One gesture: `times` moves of `by` points, 8 ms apart, with the pointer at x, y.
+    @MainActor func userContentController(
+        _ controller: WKUserContentController, didReceive message: WKScriptMessage
+    ) async -> (Any?, String?) {
+        let move = message.body as! [String: Double]
+        window.alphaValue = 0  // Events need it on the screen, but nobody should see it.
+        window.ignoresMouseEvents = true
+        window.setFrameOrigin(.zero)
+        let screen = NSScreen.screens[0].frame.height
+        let times = Int(move["times"]!)
+        for step in 0...times {
+            let event = CGEvent(
+                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                wheel1: step == times ? 0 : Int32(move["by"]!), wheel2: 0, wheel3: 0)!
+            event.location = CGPoint(x: move["x"]!, y: screen - web.frame.height + move["y"]!)
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            let phase: Int64 = step == 0 ? 1 : step == times ? 4 : 2  // Began, changed, ended.
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            web.scrollWheel(with: NSEvent(cgEvent: event)!)
+            try? await Task.sleep(nanoseconds: 8_000_000)
+        }
+        return (nil, nil)
     }
 
     @MainActor func takePicture(_ path: String) async throws {

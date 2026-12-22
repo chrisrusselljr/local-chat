@@ -16,7 +16,7 @@ import tempfile
 import time
 import unittest
 
-from tests.support import _chunk, _end
+from tests.support import slowly
 from tests.test_server import ServerTestCase
 from tests.test_ui import HELPERS, InterfaceTest
 
@@ -28,6 +28,26 @@ ANSWER = (
     "| Option | Cost | Risk |\n|---|---|---|\n| First | low | high |\n| Second | {n} | low |\n\n"
     "So take the second one, and look again in a week."
 )
+CODE = "".join(
+    f"def step_{n}(value):\n    return value * {n}  # and a note\n\n"
+    for n in range(900)
+)
+LONG_LINE = "result = " + " + ".join(f"value_{n}" for n in range(60))
+HAIRY = (
+    "Paste this:\n\n```markdown\n# Task\nFix the *queue*. Keep `run()` as it is.\n\n"
+    f"```python\ndef run():\n    {LONG_LINE}\n    return result\n```\n\n"
+    "Answer like this:\n```\nfile: change\n```\n\n- [ ] Tests pass\n```\n\n"
+    "1. Then **run** it:\n\n   ```bash\n   make test && echo "
+    + "word " * 60
+    + "\n   ```\n\n"
+    "2. Look at the `result`:\n\n   | Name | Value |\n   |---|---|\n   | a | 1 |\n   | b | 2 |\n\n"
+    f"```js\nconst a = `one ${{two}}`;\n// {LONG_LINE}\nfunction b() {{\n  return a;\n}}\n```\n\n"
+) * 4
+REPLIES = {
+    "stream": "Fresh words. " + ANSWER.format(n=7) * 12,
+    "hairy": HAIRY,
+    "code": f"Here it is.\n\n```python\n{CODE}```",
+}
 TOOLS = """
 const frame = () => new Promise(requestAnimationFrame);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -119,11 +139,7 @@ class Bench(ServerTestCase):
     def test_all(self):
         for name in sys.argv[1:] or SCRIPTS:
             script = SCRIPTS[name]
-            self.model.steps = (
-                [slowly("Fresh words. " + ANSWER.format(n=7) * 12)]
-                if "stream" in name
-                else []
-            )
+            self.model.steps = [slowly(REPLIES[name])] if name in REPLIES else []
             print(f"{name:12}", json.dumps(self.play(script)), flush=True)
         clock = time.perf_counter()
         for _ in range(10):
@@ -133,18 +149,6 @@ class Bench(ServerTestCase):
             round((time.perf_counter() - clock) * 100),
             "ms",
         )
-
-
-def slowly(text: str):
-    """About 250 small pieces a second, five times faster than the real model."""
-
-    def pieces():
-        for start in range(0, len(text), 4):
-            time.sleep(0.004)
-            yield _chunk(content=text[start : start + 4])
-        yield _end("stop")
-
-    return pieces()
 
 
 SCRIPTS = {
@@ -225,6 +229,49 @@ SCRIPTS = {
         const undo = await time(() => button("Undo").click(), () => all(".chat-row").length === 1000);
         const search = await time(() => { $("#search").value = "heron"; $("#search").dispatchEvent(new Event("input")); }, () => all(".chat-row").length === 1);
         return JSON.stringify({ "pick 200 chats ms": pick, "archive them ms": archive, "undo ms": undo, "search as you type ms": search });
+    """,
+    "hairy": """
+        await until(() => $(`.chat-row a[href="#${OTHER}"]`)); await visit(OTHER);
+        send("Go"); await until(() => $(".assistant:last-child pre")?.textContent.length > 700);
+        const pre = $(".assistant:last-child pre"), code = pre.closest(".code"), width = code.offsetWidth;
+        const wide = () => all(".assistant:last-child pre").find((p) => p.scrollWidth > p.clientWidth + 50);
+        // Pick some words, and scroll another block sideways, while it goes on writing.
+        const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT), range = document.createRange();
+        range.selectNodeContents(walker.nextNode()); getSelection().removeAllRanges(); getSelection().addRange(range);
+        const chosen = getSelection().toString();
+        const block = await until(wide); block.scrollLeft = 80; const still = block;
+        const gaps = []; let last = performance.now(), height = scroller.scrollHeight, shrank = 0, most = 0, widths = new Set([width]);
+        while ($("#send[data-stops]")) {
+          await frame();
+          const now = performance.now(), next = scroller.scrollHeight; gaps.push(now - last); last = now;
+          if (next < height) { shrank++; most = Math.max(most, height - next); }
+          height = next; all(".assistant:last-child .prose > div > .code").forEach((c) => widths.add(c.offsetWidth));
+        }
+        gaps.sort((a, b) => a - b);
+        return JSON.stringify({ "words stay selected": Boolean(chosen) && getSelection().toString() === chosen, "sideways scroll stays": still.isConnected && still.scrollLeft === 80,
+          "times the page shrank": shrank, "largest jump px": most, "block widths seen": widths.size,
+          "frame ms (95th)": Math.round(gaps[Math.floor(gaps.length * 0.95)]), "slowest": Math.round(gaps.at(-1)) });
+    """,
+    "code": """
+        await until(() => $(`.chat-row a[href="#${OTHER}"]`)); await visit(OTHER);
+        const wheel = (by, times) => webkit.messageHandlers.trackpad.postMessage({ x: 640, y: 400, by, times });
+        send("Go"); await until(() => $(".assistant:last-child pre")?.offsetHeight > scroller.clientHeight * 1.5);
+        const result = {};
+        for (const [name, by, times] of [["slow", 3, 40], ["fast", 25, 40]]) {
+          $("#to-bottom").click(); await pause(200);
+          const pre = $(".assistant:last-child pre"), start = pre.getBoundingClientRect().top;
+          await wheel(by, times); await pause(100);
+          const now = $(".assistant:last-child pre").getBoundingClientRect().top;
+          result[`${name} scroll up: moved of ${by * times}`] = Math.round(now - start);
+          await pause(600);
+          result[`${name}: drift afterwards`] = Math.round($(".assistant:last-child pre").getBoundingClientRect().top - now);
+        }
+        $("#to-bottom").click();
+        const gaps = []; let last = performance.now(), same = $(".assistant:last-child pre"), kept = true;
+        for (let i = 0; i < 90; i++) { await frame(); const now = performance.now(); gaps.push(now - last); last = now; kept &&= same.isConnected; }
+        gaps.sort((a, b) => a - b);
+        const length = $(".assistant:last-child pre").textContent.length;
+        return JSON.stringify({ ...result, "block stays the same element": kept, "frame ms (95th)": Math.round(gaps[85]), "code characters": length });
     """,
     "find": """
         await until(() => $(`.chat-row a[href="#${LONG}"]`));
