@@ -229,6 +229,52 @@ class InterfaceTest(PageTestCase):
         """
         )
 
+    def test_a_chat_you_click_opens_even_as_the_reply_ends(self):
+        other = self.store.create_chat()["id"]
+        self.store.update_chat(other, title="Other")
+        answer = Handler.do_GET
+
+        def slowly(handler):
+            time.sleep({"events": 0.3, other: 0.9}.get(handler.path.split("/")[-1], 0))
+            answer(handler)
+
+        with patch.object(Handler, "do_GET", slowly):
+            self.check(
+                """
+                await until(() => $('.chat-row a[title="Other"]'));
+                send("First");
+                await until(() => $("#send[data-stops]"));
+                $('.chat-row a[title="Other"]').click();
+                await until(() => $("#title").textContent === "Other");
+            """
+            )
+
+    def test_a_late_answer_does_not_put_a_sent_message_back_in_the_queue(self):
+        self.model.steps = [unfinished("Half"), unfinished("Urgent answer")]
+        send_now = self.app.engine.send
+
+        def slowly(chat, item, when=""):
+            answer = send_now(chat, item, when)
+            time.sleep(0.6 if when == "first" else 0)
+            return answer
+
+        self.app.engine.send = slowly
+        self.check(
+            """
+            const key = (keys) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...keys, bubbles: true }));
+            const queue = () => all(".queued span").map((span) => span.textContent);
+            send("First");
+            await until(() => $(".assistant .prose")?.textContent.trim() === "Half");
+            type("Second"); key();
+            await until(() => queue().length === 1);
+            type("Urgent"); key({ metaKey: true });
+            await until(() => $(".assistant:last-child .prose")?.textContent.trim() === "Urgent answer");
+            await pause(900);
+            equal(queue(), ["Next: Second"]);
+            equal(all(".user .bubble").map((b) => b.textContent), ["First", "Urgent"]);
+        """
+        )
+
     def test_permission_is_asked_in_the_chat(self):
         run = call(("run_command", {"command": "echo ran"}))
         self.model.steps = [run, say("All done")]
@@ -463,9 +509,10 @@ class InterfaceTest(PageTestCase):
             send("Go");
             const code = await until(() => $(".prose pre")), place = () => Math.round(code.getBoundingClientRect().top);
             await until(atEnd);
-            const before = place();
-            await swipe(4, 25);
-            await until(() => place() > before + 60);
+            let lowest = place(); // New words move the code up until the swipe is noticed.
+            const swiping = swipe(4, 25);
+            await until(() => place() > (lowest = Math.min(lowest, place())) + 60);
+            await swiping;
             await pause(50);
             equal(atEnd(), false);
             const still = place(), length = code.textContent.length;

@@ -6,10 +6,11 @@ import hashlib
 import json
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest.mock import patch
 
 from localchat import downloads
+from localchat.server import Server
 
 REVISION = "a" * 40
 
@@ -24,7 +25,7 @@ class Hub:
         self.delay = 0.0  # Seconds between pieces.
         self.wrong_checksum = False
         handler = type("HubHandler", (_Handler,), {"hub": self})
-        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        server = Server(("127.0.0.1", 0), handler)
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
         test.addCleanup(server.server_close)

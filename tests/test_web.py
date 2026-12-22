@@ -2,11 +2,12 @@ import base64
 import json
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest.mock import Mock, patch
 
 from localchat import config
 from localchat.model import Cancel, Cancelled
+from localchat.server import Server
 from localchat.tools import Context, ToolError, github, web
 
 from .support import TestCase
@@ -55,7 +56,7 @@ class Site(BaseHTTPRequestHandler):
 class WebTest(TestCase):
     def setUp(self) -> None:
         super().setUp()
-        server = HTTPServer(("127.0.0.1", 0), Site)
+        server = Server(("127.0.0.1", 0), Site)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -86,6 +86,7 @@ $("prompt").addEventListener("input", () => {
 // -- Opening chats ----------------------------------------------------------
 
 let opening = 0; // Counts up, so that a slow chat does not replace one opened later.
+let leaving = 0; // The turn of a chat you clicked that has not arrived yet.
 
 /** With `found`, a search result, go to the words in it. */
 async function open(id, { found, again = false } = {}) {
@@ -94,16 +95,22 @@ async function open(id, { found, again = false } = {}) {
   follower.rest(); // Keep the place in the chat being left.
   if (!again) dictation.cancel();
   const turn = ++opening;
+  leaving = again ? 0 : turn;
   let next = null;
   if (id) {
     try {
       next = await api.chat(id);
     } catch (error) {
-      if (turn === opening) warn(error.message);
+      if (turn === opening) {
+        leaving = 0;
+        if (live && !again) await reopen(); // It may have moved on meanwhile.
+        warn(error.message);
+      }
       return sidebar.refresh();
     }
   }
   if (turn !== opening) return;
+  leaving = 0;
   stopWatching();
   live = null;
   chat = next;
@@ -215,6 +222,7 @@ async function send(message, first = false) {
   dictation.cancel();
   const turn = opening;
   let here = chat; // You may go to another chat while this waits for the server.
+  const last = chat?.messages.at(-1)?.id;
   let sent, reply, queue;
   try {
     if (!here) {
@@ -234,11 +242,11 @@ async function send(message, first = false) {
     throw error;
   }
   if (chat !== here) return catchUp(here);
-  if (queue) {
+  if (queue && live && chat.messages.at(-1).id === last) {
     chat.queue = queue;
     return drawQueue();
   }
-  if (live) return reopen(); // The reply ended just as you sent this.
+  if (queue || live) return reopen(); // The reply ended just as you sent this.
   if (message.replace) dropFrom(message.replace);
   addMessage(sent);
   addMessage(reply);
@@ -313,7 +321,8 @@ function follow() {
   stopWatching = watch(id, onEvent, () => chat?.id === id && reopen());
 }
 
-const reopen = () => open(chat.id, { again: true });
+/** Catch up with the chat on screen, unless you are on your way to another. */
+const reopen = () => leaving || open(chat.id, { again: true });
 
 function showTitle(title) {
   if (title === chat.title) return;
