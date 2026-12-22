@@ -23,8 +23,9 @@ class FilesTest(TestCase):
 
     def test_secrets_are_off_limits_and_not_found_by_search(self):
         (self.folder / ".env").write_text("TOKEN=print")
-        with self.assertRaisesRegex(ToolError, "secrets"):
-            files.read_file(self.context, ".env")
+        for name in (".env", ".ENV", ".SSH/config", "id_ecdsa"):
+            with self.subTest(name), self.assertRaisesRegex(ToolError, "secrets"):
+                files.read_file(self.context, name)
         self.assertNotIn(".env", files.list_files(self.context).run())
         self.assertNotIn("TOKEN", files.search_files(self.context, "token").run())
 
@@ -85,7 +86,9 @@ class CommandsTest(TestCase):
         marker = self.folder / "late"
         threading.Timer(0.3, cancel.set).start()
         with self.assertRaises(Cancelled):
-            self.run_command(f"(sleep 1; touch {marker}) & sleep 30", 60, cancel)
+            self.run_command(
+                f"trap '' TERM; (sleep 1; touch {marker}) & sleep 30", 60, cancel
+            )
         self.assertLess(time.monotonic() - started, 5)
         time.sleep(1)
         self.assertFalse(marker.exists())

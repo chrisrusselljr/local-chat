@@ -66,6 +66,7 @@ class Model:
         self.vision = False
         self._state = "starting"
         self._detail = ""
+        self._lock = threading.Lock()
         self._process: subprocess.Popen | None = None
         self._key = ""
 
@@ -75,9 +76,12 @@ class Model:
         threading.Thread(target=self._bring_up, daemon=True).start()
 
     def restart(self) -> None:
-        if self._state != "starting":
+        with self._lock:
+            if self._state == "starting":
+                return
             self._state, self._detail = "starting", ""
-            self.start()
+        self.stop()  # Never leave a half-started one behind.
+        self.start()
 
     def switch(self, model_id: str) -> None:
         """Load another model from the models folder."""
@@ -91,9 +95,7 @@ class Model:
             self.name = library.choose(model_id).name
         except KeyError:
             raise ModelError("That model is no longer in the models folder.") from None
-        self._state, self._detail = "starting", ""
-        self.stop()
-        self.start()
+        self.restart()
 
     def stop(self) -> None:
         """Stop the server only if this app started it."""
@@ -106,9 +108,10 @@ class Model:
                 process.kill()
 
     def status(self) -> dict:
-        if self._process and self._process.poll() is not None:
+        process = self._process
+        if process and process.poll() is not None and self._state == "ready":
             self._state = "error"
-            self._detail = _explain_exit(self._process.returncode)
+            self._detail = _explain_exit(process.returncode)
         if self._state == "missing" and library.chosen():
             self.restart()  # One has just been added.
         return {
@@ -168,10 +171,11 @@ class Model:
     def _wait_until_loaded(self, timeout: float = 300) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if self._process is None:
+            process = self._process
+            if process is None:
                 raise ModelError("The model was stopped while loading.")
-            if self._process.poll() is not None:
-                raise ModelError(_explain_exit(self._process.returncode))
+            if process.poll() is not None:
+                raise ModelError(_explain_exit(process.returncode))
             if self._reachable():
                 return
             time.sleep(0.25)

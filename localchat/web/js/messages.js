@@ -23,9 +23,12 @@ const TOOL_ICONS = {
 export const textOf = (message) =>
   message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n\n");
 
-/** Where the answer starts: after the last tool call, past any “I'll look at…”. */
+/**
+ * Where the answer starts: after the last tool call, past any “I'll look at…”.
+ * Ticking off the plan does not count, as that often comes after the answer.
+ */
 const answerStart = ({ parts }) => {
-  const start = parts.findLastIndex((part) => part.type === "tool") + 1;
+  const start = parts.findLastIndex((part) => part.type === "tool" && part.name !== "finish_step") + 1;
   return parts.slice(start).some((part) => part.type === "text") ? start : 0;
 };
 
@@ -258,13 +261,14 @@ class ToolView {
     this.name = this.output = null;
     const { onDecide } = this.handlers;
     const command = part.name === "run_command";
+    const yes = { run_command: "Run", read_page: "Open" }[part.name] ?? "Save";
     const choice = (label, style, ...decision) =>
       el("button", { type: "button", class: style, onclick: () => onDecide(part.id, ...decision) }, label);
     return el("div", { class: "approval", role: "group", "aria-label": "Permission needed" },
       el("strong", {}, command ? "Run this command?" : `${part.title}?`),
       preview(part),
       el("div", { class: "choices" },
-        choice(command ? "Run" : "Save", "button primary allow", true),
+        choice(yes, "button primary allow", true),
         choice("Don’t allow", "button deny", false),
         choice("Allow everything in this chat", "text-button", true, true)));
   }

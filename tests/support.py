@@ -54,6 +54,7 @@ class FakeModel:
 
     name = "Qwen Test"
     context = 65536
+    vision = True
 
     def __init__(self, *steps: list[dict]) -> None:
         self.steps = list(steps)
@@ -130,9 +131,11 @@ class TestCase(unittest.TestCase):
         self.events = []
         for event in iter(reply.watch().get, None):
             self.events.append(event)
-            part = event.get("part", {})
-            if part.get("status") == "waiting" and decide is not None:
-                reply.decide(part["id"], decide)
+            # The question can already be in the first snapshot.
+            parts = event.get("message", {}).get("parts") or [event.get("part", {})]
+            for part in parts:
+                if part.get("status") == "waiting" and decide is not None:
+                    reply.decide(part["id"], decide)
         return self.events[-1]["message"]
 
 

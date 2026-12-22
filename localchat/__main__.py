@@ -28,7 +28,10 @@ def main() -> None:
 
     config.prepare()
     store = Store(config.DATABASE)
-    store.purge()
+    in_use = store.purge()
+    for image in config.IMAGES.iterdir():
+        if image.name not in in_use:
+            image.unlink()
     store.mark_interrupted()
 
     model = Model()

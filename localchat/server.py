@@ -109,7 +109,10 @@ class App:
                 raise BadRequest("A title needs at least one character.")
             self.store.update_chat(chat_id, title=title)
         if "options" in body:
-            options = {**chat["options"], **_options(body["options"])}
+            changes = _options(body["options"])
+            if changes.get("folder") != chat["options"].get("folder"):
+                changes = {"auto": False} | changes  # That was for the old folder.
+            options = {**chat["options"], **changes}
             self.store.update_chat(chat_id, options=options)
         return self.store.chat(chat_id)
 
@@ -237,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
         self.query = {key: values[0] for key, values in parse_qs(url.query).items()}
         try:
             if not self._is_local():
+                # The unread body must not be taken for another request.
+                self.close_connection = True
                 return self._error(HTTPStatus.FORBIDDEN, "Open this from the app.")
             if self.command == "GET" and not url.path.startswith("/api/"):
                 return self._file(unquote(url.path))
@@ -269,6 +274,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") == host and safe_origin
 
     def _read_body(self) -> dict:
+        if "Transfer-Encoding" in self.headers:
+            self.close_connection = True
+            raise BadRequest("Send a Content-Length.")
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
             self.close_connection = True

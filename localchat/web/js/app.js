@@ -89,6 +89,7 @@ function drawThread() {
   setLive(messages.at(-1)?.meta.status === "running" ? shown.get(messages.at(-1).id) : null);
   follower.toBottom();
   if (live) follow();
+  else if (chat) sendQueued(messages.at(-1)?.meta.status);
 }
 
 const shown = new Map(); // Message id → its AssistantMessage.
@@ -147,16 +148,19 @@ async function send(message) {
     return drawQueue();
   }
   hideNotice();
-  if (!chat) {
-    chat = { ...(await api.createChat(composer.options)), messages: [] };
-    localStorage.setItem("open", chat.id);
-    composer.open(chat.id, chat.options);
-    sidebar.selected = chat.id;
-  }
-  const { message: sent, reply } = await api.send(chat.id, message).catch((error) => {
-    composer.edit(message.text, message.images, message.replace);
+  let sent, reply;
+  try {
+    if (!chat) {
+      chat = { ...(await api.createChat(composer.options)), messages: [] };
+      localStorage.setItem("open", chat.id);
+      composer.open(chat.id, chat.options);
+      sidebar.selected = chat.id;
+    }
+    ({ message: sent, reply } = await api.send(chat.id, message));
+  } catch (error) {
+    composer.edit(message.text, message.images, message.replace); // Nothing you wrote is lost.
     throw error;
-  });
+  }
   if (message.replace) dropFrom(message.replace);
   addMessage(sent);
   addMessage(reply);
@@ -179,6 +183,7 @@ function begin(reply) {
   follower.toBottom();
   follow();
   sidebar.refresh();
+  refreshState(); // Marks the chat as replying, so its end is noticed from anywhere.
 }
 
 function addMessage(message) {
@@ -256,9 +261,14 @@ function finish(message) {
   getAttention();
   drawContext();
   refreshState();
+  sendQueued(message.meta.status);
+}
+
+/** The reply that messages were waiting for has ended, perhaps while you were elsewhere. */
+function sendQueued(status) {
   const waiting = queued[chat.id];
   if (!waiting?.length) return;
-  if (message.meta.status === "done") {
+  if (status === "done") {
     const next = waiting.shift();
     drawQueue();
     guard(send)(next);
@@ -353,7 +363,6 @@ function openChatMenu() {
     item("Rename", rename),
     item("Copy as Markdown", () => navigator.clipboard.writeText(transcript()).then(() => toast("Copied"))),
     item("Export…", () => saveFile(`${chat.title.replace(/[/:]/g, "-")}.md`, transcript())),
-    ...(chat.options.folder ? [item("Stop using folder", () => setOptions({ folder: "", auto: false }))] : []),
     item("Delete", () => remove(chat.id)),
   ]);
 }
@@ -426,8 +435,10 @@ async function refreshState() {
   } catch (error) {
     state = { model: { state: "error", detail: error.message }, active: {} };
   }
+  const ended = Object.keys(sidebar.active).some((id) => !state.active[id]); // It may have a title now.
+  const unknown = Object.keys(state.active).some((id) => !sidebar.has(id)); // Started by Claude.
   sidebar.update({ active: state.active });
-  if (Object.keys(state.active).some((id) => !sidebar.has(id))) sidebar.refresh(); // Started by Claude.
+  if (ended || unknown) sidebar.refresh();
   if (JSON.stringify(state.model) !== JSON.stringify(model)) {
     if (state.model.state === "ready" && model.state !== "ready") hideNotice(); // Its problem is solved.
     model = state.model;
@@ -448,6 +459,8 @@ function drawModel() {
   const title = { starting: "Loading…", ready: "Runs on this Mac. Click to switch." }[state] ?? detail;
   chip("model", "chip", state === "missing" ? "No model" : name, null, title);
   $("model").dataset.state = state;
+  $("attach").disabled = state === "ready" && !model.vision;
+  $("attach").title = $("attach").disabled ? `${name} cannot see images` : "Add an image";
   if (state === "missing") notify(detail, "Add a model", guard(addModel));
   if (state === "error") {
     warn(detail, "Retry", async () => {

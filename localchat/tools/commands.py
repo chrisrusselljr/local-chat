@@ -83,6 +83,7 @@ def _collect(context: Context, process, deadline: float) -> tuple[str, str]:
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
         while True:
+            context.cancel.check()  # Some commands ignore a polite request to end.
             if time.monotonic() > deadline:
                 return "".join(chunks), "Stopped: it ran longer than {seconds} seconds"
             if selector.select(timeout=0.2):

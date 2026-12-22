@@ -122,6 +122,65 @@ class InterfaceTest(ServerTestCase):
         """
         )
 
+    def test_part_of_a_list_or_table_keeps_its_shape(self):
+        self.model.steps = [
+            say("3. a\n4. b\n5. c\n\n| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |")
+        ]
+        self.check(
+            """
+            send("Hi");
+            await settled();
+            const copy = (parent, from, to) => {
+              const range = document.createRange();
+              range.setStart(parent, from);
+              range.setEnd(parent, to);
+              getSelection().removeAllRanges();
+              getSelection().addRange(range);
+              const clipboardData = new DataTransfer();
+              parent.dispatchEvent(new ClipboardEvent("copy", { clipboardData, bubbles: true }));
+              return clipboardData.getData("text/plain");
+            };
+            const [list, rows] = [$(".prose ol"), $(".prose tbody")];
+            equal(copy(list, 0, list.childNodes.length), "3. a\\n4. b\\n5. c");
+            equal(copy(rows, 0, rows.childNodes.length), "1\\t2\\n3\\t4");
+            const second = [...list.childNodes].indexOf(list.children[1]);
+            equal(copy(list, second, list.childNodes.length), "4. b\\n5. c");
+            equal(copy(list.children[1].firstChild, 0, 1), "b");
+        """
+        )
+
+    def test_a_message_is_not_lost_when_its_folder_is_gone(self):
+        self.check(
+            f"""
+            localStorage.setItem("options", JSON.stringify({{ folder: "{self.home}/gone" }}));
+            all("#new-chat")[0].click();
+            await until(() => $("#folder").textContent === "gone");
+            send("A long thought");
+            await until(() => $("#notice").textContent.includes("no folder"));
+            equal($("#prompt").value, "A long thought");
+        """
+        )
+
+    def test_a_queued_message_is_sent_even_if_you_looked_away(self):
+        self.model.hold = threading.Event()
+        other = self.store.create_chat()["id"]
+        self.store.update_chat(other, title="Other")
+        threading.Timer(1.5, self.model.hold.set).start()
+        self.check(
+            """
+            const open = (title) => $(`.chat-row a[title="${title}"]`).click();
+            send("First");
+            await until(() => $("#send[data-stops]"));
+            send("Second");
+            open("Other");
+            await until(() => $("#title").textContent === "Other");
+            await until(() => $('.chat-row a[title="A short title"]'));
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            open("A short title");
+            await until(() => all(".user").length === 2);
+        """
+        )
+
     def test_permission_is_asked_in_the_chat(self):
         run = call(("run_command", {"command": "echo ran"}))
         self.model.steps = [run, say("All done")]

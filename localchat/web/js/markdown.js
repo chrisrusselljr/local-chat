@@ -73,7 +73,7 @@ function lastBlockStart(source) {
 }
 
 /** Hide or close half-typed bold, code, links and table rows so raw symbols never flash by. */
-export function completeInline(source) {
+function completeInline(source) {
   const fences = source.match(/^ {0,3}(```|~~~)/gm);
   if (fences && fences.length % 2) return source;
   const cut = source.lastIndexOf("\n\n") + 1;

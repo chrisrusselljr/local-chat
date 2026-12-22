@@ -15,6 +15,7 @@ before the space is needed, so you hardly ever wait for it.
 from __future__ import annotations
 
 import base64
+import json
 import mimetypes
 import platform
 import time
@@ -30,11 +31,7 @@ TIDY_AT = 0.75  # Of the prompt budget: when to make room between messages.
 ENOUGH = 0.5  # Of the prompt budget: dropping tool output must get below this.
 KEEP = 0.3  # Of the prompt budget: how much recent conversation stays word for word.
 SUMMARY_TOKENS = 1200
-SUMMARY_SETTINGS = {
-    "max_tokens": SUMMARY_TOKENS,
-    "temperature": 0.2,
-    "reasoning_effort": "none",
-}
+SUMMARY_SETTINGS = {"max_tokens": SUMMARY_TOKENS, "temperature": 0.2}
 MAX_REPLY_TOKENS = 16384
 
 SYSTEM = """You are a helpful assistant running privately on the user's Mac. \
@@ -92,9 +89,17 @@ class TooLong(ModelError):
 class History:
     """Builds requests for one chat, making room when it runs out."""
 
-    def __init__(self, store: Store, model: Model, chat_id: str, tools: list) -> None:
+    def __init__(
+        self, store: Store, model: Model, chat_id: str, tools: list, effort: str
+    ) -> None:
         self.store, self.model, self.chat_id = store, model, chat_id
         self.tools = tools
+        # Templates put the effort at the start of the prompt, so asking for no
+        # thinking in any other way would miss the cache.
+        self.without_thinking = {
+            "reasoning_effort": effort,
+            "reasoning_budget_tokens": 0,
+        }
         self.trimmed = False  # Whether the last request had to make room.
 
     @property
@@ -128,8 +133,8 @@ class History:
         if used < self.budget * TIDY_AT:
             return
         self._make_room(messages, used, cancel, on_status=lambda text: None)
-        warm_up = {"max_tokens": 1, "reasoning_effort": "none"}
-        self.model.complete(self._request(messages) | warm_up, cancel)
+        warm_up = self._request(messages) | self.without_thinking | {"max_tokens": 1}
+        self.model.complete(warm_up, cancel)
 
     def _make_room(self, messages, used, cancel, on_status) -> None:
         on_status("Making room in the conversation")
@@ -143,7 +148,7 @@ class History:
 
     def _request(self, messages: list) -> dict:
         chat = self.store.chat(self.chat_id)
-        recent = to_model(self._recent(messages))
+        recent = to_model(self._recent(messages), vision=self.model.vision)
         request = {"messages": [self._system(chat), *recent]}
         if self.tools:
             request["tools"] = self.tools
@@ -220,7 +225,8 @@ class History:
         request["messages"].append({"role": "user", "content": SUMMARISE_ABOVE})
         if self.model.count_tokens(request) + SUMMARY_TOKENS > self.model.context:
             return ""  # For example after switching to a model with less room.
-        return self.model.complete(request | SUMMARY_SETTINGS, cancel)
+        settings = self.without_thinking | SUMMARY_SETTINGS
+        return self.model.complete(request | settings, cancel)
 
     def _summarise_as_text(self, old: list, cancel: Cancel) -> str:
         """The slow way, piece by piece, for a chat too long to read at once."""
@@ -232,7 +238,7 @@ class History:
                 {"role": "user", "content": f"{earlier}Conversation:\n{passage}"},
             ]
             summary = self.model.complete(
-                {"messages": prompt} | SUMMARY_SETTINGS, cancel
+                {"messages": prompt} | self.without_thinking | SUMMARY_SETTINGS, cancel
             )
         return summary
 
@@ -241,7 +247,9 @@ class History:
         room = self.budget * KEEP
         keep_from = _last_question(recent)
         for index in range(len(recent) - 1, -1, -1):
-            room -= self.model.count_tokens({"messages": to_model([recent[index]])})
+            room -= self.model.count_tokens(
+                {"messages": to_model([recent[index]], self.model.vision)}
+            )
             if room < 0:
                 break
             if recent[index]["role"] == "user":
@@ -259,22 +267,26 @@ def _last_question(messages: list) -> int:
     return max(i for i, m in enumerate(messages) if m["role"] == "user")
 
 
-def to_model(messages: list) -> list[dict]:
+def to_model(messages: list, vision: bool) -> list[dict]:
     """Our messages → the chat-completions format."""
     converted = []
     for message in messages:
         if message["role"] == "user":
-            converted.append({"role": "user", "content": _user_content(message)})
+            converted.append(
+                {"role": "user", "content": _user_content(message, vision)}
+            )
         else:
             converted += _assistant_steps(message["parts"])
     return converted
 
 
-def _user_content(message: dict):
+def _user_content(message: dict, vision: bool):
     text = "\n\n".join(p["text"] for p in message["parts"] if p["type"] == "text")
     images = [p for p in message["parts"] if p["type"] == "image"]
     if not images:
         return text
+    if not vision:
+        return f"[An image is attached, but this model cannot see it.]\n\n{text}"
     return [
         *(
             {"type": "image_url", "image_url": {"url": _data_url(p["id"])}}
@@ -312,7 +324,10 @@ def _assistant_steps(parts: list) -> list[dict]:
                 {
                     "id": part["id"],
                     "type": "function",
-                    "function": {"name": part["name"], "arguments": part["args"]},
+                    "function": {
+                        "name": part["name"],
+                        "arguments": _valid(part["args"]),
+                    },
                 }
             )
             result = OMITTED if part.get("omitted") else part.get("result", "")
@@ -321,6 +336,14 @@ def _assistant_steps(parts: list) -> list[dict]:
             )
     flush()
     return steps
+
+
+def _valid(arguments: str) -> str:
+    """A call cut off half-way would make llama.cpp refuse the whole chat."""
+    try:
+        return arguments if isinstance(json.loads(arguments), dict) else "{}"
+    except ValueError:
+        return "{}"
 
 
 def _transcript(message: dict) -> str:

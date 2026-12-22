@@ -1,5 +1,6 @@
 import http.client
 import json
+import socket
 import threading
 import time
 
@@ -57,6 +58,28 @@ class ApiTest(ServerTestCase):
         for headers in ({"Origin": "https://evil.com"}, {"Host": "evil.com"}):
             response, _ = self.request("GET", "/api/chats", **headers)
             self.assertEqual(response.status, 403)
+
+    def test_a_request_hidden_inside_a_refused_one_is_not_read(self):
+        hidden = (
+            f"POST /api/chats HTTP/1.1\r\nHost: {self.host}\r\n"
+            f"Origin: http://{self.host}\r\nContent-Length: 2\r\n\r\n{{}}"
+        )
+        outer = (
+            f"POST /x HTTP/1.1\r\nHost: {self.host}\r\nOrigin: https://evil.com\r\n"
+            f"Content-Length: {len(hidden)}\r\n\r\n{hidden}"
+        )
+        with socket.create_connection(self.server.server_address, 5) as connection:
+            connection.sendall(outer.encode())
+            answer = b"".join(iter(lambda: connection.recv(4096), b""))
+        self.assertEqual(answer.count(b"HTTP/1.1"), 1)
+        self.assertEqual(self.store.chats(), [])
+
+    def test_a_new_folder_asks_first_again(self):
+        options = {"folder": str(self.folder), "auto": True}
+        _, chat = self.call("POST", "/api/chats", options)
+        change = {"options": {"folder": str(self.home)}}
+        _, chat = self.call("PATCH", f"/api/chats/{chat['id']}", change)
+        self.assertFalse(chat["options"]["auto"])
 
     def test_files_outside_the_web_folder_are_not_served(self):
         self.assertEqual(self.request("GET", "/")[0].status, 200)

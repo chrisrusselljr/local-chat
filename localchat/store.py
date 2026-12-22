@@ -90,10 +90,8 @@ class Store:
             {**dict(row), "snippet": _snippet(row["snippet"], query)} for row in rows
         ]
 
-    def create_chat(
-        self, options: dict | None = None, *, id: str | None = None
-    ) -> dict:
-        chat_id, now = id or uuid.uuid4().hex, time.time()
+    def create_chat(self, options: dict | None = None) -> dict:
+        chat_id, now = uuid.uuid4().hex, time.time()
         self._run(
             "INSERT INTO chats (id, title, options, created, updated)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -125,16 +123,23 @@ class Store:
     def restore_chat(self, chat_id: str) -> None:
         self.update_chat(chat_id, deleted=None)
 
-    def purge(self) -> None:
+    def purge(self) -> set[str]:
+        """Really delete what was deleted. Returns the images still in use."""
         self._run("DELETE FROM chats WHERE deleted IS NOT NULL")
+        rows = self._all(
+            "SELECT json_extract(part.value, '$.id') AS id"
+            " FROM messages, json_each(messages.parts) AS part"
+            " WHERE json_extract(part.value, '$.type') = 'image'"
+        )
+        return {row["id"] for row in rows}
 
     # -- Messages ----------------------------------------------------------
 
-    def messages(self, chat_id: str, *, after: int = 0) -> list[dict]:
+    def messages(self, chat_id: str) -> list[dict]:
         rows = self._all(
             "SELECT id, role, parts, meta, created FROM messages"
-            " WHERE chat_id = ? AND id > ? ORDER BY id",
-            (chat_id, after),
+            " WHERE chat_id = ? ORDER BY id",
+            (chat_id,),
         )
         return [
             {**dict(r), "parts": json.loads(r["parts"]), "meta": json.loads(r["meta"])}

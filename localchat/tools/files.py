@@ -29,11 +29,13 @@ SECRET_SUFFIXES = (".pem", ".key", ".p12", ".keychain-db")
 
 
 def is_secret(path: Path) -> bool:
+    parts = [part.lower() for part in path.parts]  # As the Mac's disk sees them.
+    name = parts[-1] if parts else ""
     return (
-        path.name.startswith(".env")
-        or path.name.lower().endswith(SECRET_SUFFIXES)
-        or path.name in (".npmrc", ".netrc", "id_rsa", "id_ed25519")
-        or any(part in SECRET_FOLDERS for part in path.parts)
+        name.startswith((".env", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"))
+        or name.endswith(SECRET_SUFFIXES)
+        or name in (".npmrc", ".netrc", ".git-credentials")
+        or any(part in SECRET_FOLDERS for part in parts)
     )
 
 

@@ -199,8 +199,13 @@ def main() -> None:
 
     workers = []
     for line in sys.stdin:
-        message = json.loads(line)
-        if "id" in message and "method" in message:  # Otherwise a notification.
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if (
+            isinstance(message, dict) and "id" in message and "method" in message
+        ):  # Otherwise a notification.
             workers.append(threading.Thread(target=answer, args=(message,)))
             workers[-1].start()
     for worker in workers:

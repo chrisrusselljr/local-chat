@@ -71,20 +71,24 @@ class WebTest(TestCase):
                 web.read_page(self.context, url)
 
     def test_a_redirect_to_a_private_address_is_refused(self):
-        real = web._require_public
-        first_only = lambda url: None if url.endswith("/away") else real(url)
-        with patch.object(web, "_require_public", first_only):
+        with patch.object(web, "_public_address", return_value="127.0.0.1") as check:
+            check.side_effect = ["127.0.0.1", ToolError("Only public websites")]
             with self.assertRaisesRegex(ToolError, "Only public"):
                 web.read_page(self.context, self.site + "/away").run()
 
     def test_a_page_becomes_readable_text(self):
-        with patch.object(web, "_require_public"):
+        with patch.object(web, "_public_address", return_value="127.0.0.1"):
             text = web.read_page(self.context, self.site).run()
         self.assertIn("# Install", text)
         self.assertIn("Run it, see the guide (https://a.com/b).", text)
         self.assertIn("```\nline 1\n  line 2\n```", text)
         self.assertNotIn("Menu", text)
         self.assertNotIn("bad()", text)
+
+    def test_odd_addresses_are_explained(self):
+        for url in ("http://.example.com/", "https://a b.invalid/x y"):
+            with self.subTest(url), self.assertRaises(ToolError):
+                web.read_page(self.context, url).run()
 
     def test_with_a_folder_open_unseen_links_need_a_yes(self):
         """A made-up link could smuggle file contents out."""

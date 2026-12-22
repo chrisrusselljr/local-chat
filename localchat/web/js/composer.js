@@ -53,7 +53,13 @@ export class Composer {
     });
     this.acceptDrops();
 
-    $("folder").addEventListener("click", () => this.pickFolder());
+    $("folder").addEventListener("click", () => {
+      if (!this.options.folder) return this.pickFolder();
+      openMenu($("folder"), [
+        { label: "Use another folder…", action: () => this.pickFolder() },
+        { label: "Stop using this folder", action: () => onOptions({ folder: "", auto: false }) },
+      ]);
+    });
     for (const name of ["web", "auto"]) {
       $(name).addEventListener("click", () => onOptions({ [name]: !this.options[name] }));
     }
@@ -84,7 +90,7 @@ export class Composer {
     this.options = options;
     const folder = options.folder?.split("/").pop();
     chip("folder", "folder", folder || "Folder", Boolean(folder),
-      folder ? `Working in ${options.folder}. Click to change.` : "Read and change files in a folder");
+      folder ? `Working in ${options.folder}` : "Read and change files in a folder");
     chip("auto", "hand", options.auto ? "Doesn’t ask" : "Asks first", Boolean(options.auto),
       options.auto ? "Edits and commands run without asking. Click to be asked first."
         : "You approve every edit and command. Click to allow everything in this chat.");

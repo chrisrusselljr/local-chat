@@ -7,6 +7,7 @@ otherwise. The feed is free of set-up but weak, and the model is told so.
 from __future__ import annotations
 
 import html
+import http.client
 import ipaddress
 import json
 import os
@@ -124,7 +125,6 @@ def read_page(context: Context, url: str, part: int = 1) -> Action:
 
 
 def _fetch(url: str) -> tuple[str, str]:
-    _require_public(url)
     request = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,text/*;q=0.9"}
     )
@@ -135,7 +135,7 @@ def _fetch(url: str) -> tuple[str, str]:
             body = response.read(MAX_BYTES).decode(charset, "replace")
     except urllib.error.HTTPError as error:
         raise ToolError(f"The page answered with an error ({error.code}).") from error
-    except (OSError, LookupError, ValueError) as error:
+    except (OSError, http.client.HTTPException, LookupError, ValueError) as error:
         raise ToolError(f"Could not open the page: {error}.") from error
     if kind in ("text/html", "application/xhtml+xml"):
         page = _PageText()
@@ -149,24 +149,49 @@ def _fetch(url: str) -> tuple[str, str]:
     raise ToolError(f"This is not a readable page ({kind}).")
 
 
-def _require_public(url: str) -> None:
+def _public_address(host: str) -> str:
     """Keep the model away from this Mac and the home network."""
-    host = urllib.parse.urlsplit(url).hostname or ""
     try:
-        found = socket.getaddrinfo(host, None)
-    except OSError:
+        found = [entry[4][0] for entry in socket.getaddrinfo(host, None)]
+    except (OSError, UnicodeError):
         raise ToolError(f"There is no website at {host}.") from None
-    if not all(ipaddress.ip_address(entry[4][0]).is_global for entry in found):
+    if not all(ipaddress.ip_address(address).is_global for address in found):
         raise ToolError("Only public websites can be opened.")
+    return found[0]
 
 
-class _PublicRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, response, code, message, headers, url):
-        _require_public(url)
-        return super().redirect_request(request, response, code, message, headers, url)
+def _connect_publicly(address, *args, **kwargs) -> socket.socket:
+    """Connect to the very address that was checked: a name can change its answer."""
+    host, port = address
+    return socket.create_connection((_public_address(host), port), *args, **kwargs)
 
 
-_opener = urllib.request.build_opener(_PublicRedirects)
+class _PublicHTTP(http.client.HTTPConnection):
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_publicly
+
+
+class _PublicHTTPS(http.client.HTTPSConnection):
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_publicly
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, request):
+        return self.do_open(_PublicHTTP, request)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, request):
+        return self.do_open(_PublicHTTPS, request)
+
+
+# Redirects go through the same connections, so they are checked too.
+_opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), _HTTPHandler, _HTTPSHandler
+)
 
 
 class _PageText(HTMLParser):

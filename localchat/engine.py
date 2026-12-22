@@ -272,9 +272,9 @@ class Reply:
             raise ModelError(f"The folder {folder} is gone. Choose another one.")
         tools = available(folder=folder, web=bool(options.get("web")))
         schemas = [tool.schema() for tool in tools.values()]
-        self.history = History(self.store, self.model, self.chat_id, schemas)
-        messages = self.store.messages(self.chat_id)[:-1] + [self.message]
         effort, thinking = EFFORT[options.get("thinking", "off")]
+        self.history = History(self.store, self.model, self.chat_id, schemas, effort)
+        messages = self.store.messages(self.chat_id)[:-1] + [self.message]
         for _ in range(MAX_STEPS):
             with self._model_turn():
                 self._say("Thinking" if thinking else "Reading")
@@ -396,8 +396,12 @@ class Reply:
                 self._show_plan()
         except ToolError as error:
             changes = {"status": "error", "result": str(error)}
+        except Cancelled:
+            raise
         except OSError as error:
             changes = {"status": "error", "result": f"{error.strerror or error}."}
+        except Exception as error:  # One bad call must not end a long job.
+            changes = {"status": "error", "result": f"That did not work: {error}"}
         seconds = round(time.monotonic() - started, 1)
         self._change(part, seconds=seconds, **changes)
 
@@ -495,11 +499,12 @@ def _short(text: str, limit: int = 48) -> str:
 
 
 def _known_text(messages: list) -> str:
-    """What the user wrote and what tools returned; not the model's own words."""
+    """What the user wrote and tools returned. Not the model's own words, which
+    error messages repeat."""
     return "\n".join(
         part.get("result", "") if part["type"] == "tool" else part["text"]
         for message in messages
         for part in message["parts"]
-        if part["type"] == "tool"
+        if (part["type"] == "tool" and part["status"] == "done")
         or (part["type"] == "text" and message["role"] == "user")
     )

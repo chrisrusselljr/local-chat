@@ -4,7 +4,7 @@ import { el } from "./dom.js";
 import { ask } from "./menu.js";
 
 const bridge = window.webkit?.messageHandlers?.app;
-export const isNative = Boolean(bridge);
+const isNative = Boolean(bridge);
 
 /** Ask for a folder. Resolves to a path, or null when cancelled. */
 export function chooseFolder() {

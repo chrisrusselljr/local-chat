@@ -39,13 +39,26 @@ document.addEventListener("copy", (event) => {
   const around = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
   if (!around.closest("#thread")) return;
   event.preventDefault();
-  if (around.closest("pre, .bubble") || !range.intersectsNode(around.querySelector(".prose") ?? around)) {
+  const drawn = around.closest(".prose") || [...around.querySelectorAll(".prose")].some((prose) => range.intersectsNode(prose));
+  if (!drawn || around.closest("pre")) {
     return event.clipboardData.setData("text/plain", selection.toString());
   }
-  const { html, text } = portable(el("div", {}, range.cloneContents()));
+  const { html, text } = portable(el("div", {}, withSurroundings(range, around)));
   event.clipboardData.setData("text/html", html);
   event.clipboardData.setData("text/plain", text);
 });
+
+/** Several bullets or rows need their list or table around them. A few words from one do not. */
+function withSurroundings(range, around) {
+  let content = range.cloneContents();
+  for (let node = around; node.matches("ul, ol, table, thead, tbody, tr"); node = node.parentElement) {
+    const copy = node.cloneNode();
+    if (node.matches("ol")) copy.start = node.start + [...node.children].findIndex((item) => range.intersectsNode(item));
+    copy.append(content);
+    content = copy;
+  }
+  return content;
+}
 
 /** Strip everything that only makes sense in this app. Changes `root`. */
 function portable(root) {

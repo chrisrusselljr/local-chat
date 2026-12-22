@@ -15,7 +15,7 @@ class CompactionTest(TestCase):
         engine, self.chat = self.engine()
         engine.model.context = context
         self.store, self.model = engine.store, engine.model
-        return History(self.store, self.model, self.chat, [])
+        return History(self.store, self.model, self.chat, [], "low")
 
     def add(self, role: str, *parts) -> None:
         parts = [
@@ -131,6 +131,24 @@ class ReplayTest(TestCase):
             {**tool, "id": "3", "step": True},
             {"type": "text", "text": "Found it"},
         ]
-        roles = [m["role"] for m in to_model([{"role": "assistant", "parts": parts}])]
+        roles = [
+            m["role"] for m in to_model([{"role": "assistant", "parts": parts}], True)
+        ]
         expected = ["assistant", "tool", "tool", "assistant", "tool", "assistant"]
         self.assertEqual(roles, expected)
+
+    def test_a_call_cut_off_half_way_does_not_poison_the_chat(self):
+        tool = {
+            "type": "tool",
+            "id": "1",
+            "name": "t",
+            "args": '{"path": "a',
+            "step": True,
+        }
+        steps = to_model([{"role": "assistant", "parts": [tool]}], True)
+        self.assertEqual(steps[0]["tool_calls"][0]["function"]["arguments"], "{}")
+
+    def test_a_model_without_vision_is_told_about_images(self):
+        parts = [{"type": "image", "id": "x"}, {"type": "text", "text": "What is it?"}]
+        (message,) = to_model([{"role": "user", "parts": parts}], vision=False)
+        self.assertIn("cannot see it", message["content"])
