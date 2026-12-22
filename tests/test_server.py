@@ -77,6 +77,9 @@ class ApiTest(ServerTestCase):
     def test_a_new_folder_asks_first_again(self):
         options = {"folder": str(self.folder), "auto": True}
         _, chat = self.call("POST", "/api/chats", options)
+        address = f"/api/chats/{chat['id']}"
+        _, chat = self.call("PATCH", address, {"options": {"thinking": "deep"}})
+        self.assertTrue(chat["options"]["auto"])
         change = {"options": {"folder": str(self.home)}}
         _, chat = self.call("PATCH", f"/api/chats/{chat['id']}", change)
         self.assertFalse(chat["options"]["auto"])

@@ -17,7 +17,8 @@ def first_word(model, messages: list, cancel) -> float:
     clock = time.monotonic()
     request = {"messages": messages, "max_tokens": 4, "reasoning_effort": "none"}
     for chunk in model.stream(request, cancel):
-        if any(choice["delta"].get("content") for choice in chunk.get("choices", [])):
+        deltas = [choice["delta"] for choice in chunk.get("choices", [])]
+        if any(d.get("content") or d.get("reasoning_content") for d in deltas):
             return time.monotonic() - clock
     return time.monotonic() - clock
 

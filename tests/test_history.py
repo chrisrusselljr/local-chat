@@ -101,6 +101,8 @@ class CompactionTest(TestCase):
         self.talk(4)
         history.tidy(self.store.messages(self.chat), Cancel())
         self.assertEqual((len(self.model.summaries), self.model.warmed_up), (1, 1))
+        last = self.store.messages(self.chat)[-1]["id"]
+        self.assertEqual(self.store.chat(self.chat)["summary_saw"], last)
         self.add("user", "Next")
         self.build(history)
         self.assertEqual(self.said, [])

@@ -332,7 +332,11 @@ def ask(
     )
     clock, first, text = time.monotonic(), None, []
     request = history.request(messages, cancel, lambda status: None)
-    settings = {"max_tokens": 160, "temperature": 0, **history.without_thinking}
+    settings = {
+        "max_tokens": 160 + THOUGHT_ROOM,
+        "temperature": 0,
+        **history.without_thinking,
+    }
     for chunk in history.model.stream(request | settings, cancel):
         for choice in chunk.get("choices", []):
             if word := choice["delta"].get("content"):

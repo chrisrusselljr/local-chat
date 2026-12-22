@@ -30,7 +30,7 @@ from . import dictation
 from .history import History
 from .model import THOUGHT_ROOM, Cancel, Cancelled, Model, ModelError, thinking_up_to
 from .store import UNTITLED, NotFound, Store, close_open_tools, plain_text
-from .tools import Action, Context, ToolError, available, plan
+from .tools import Action, Context, ToolError, TryLater, available, plan
 
 # Said while the model is still writing a tool call, which can take a while.
 PREPARING = {
@@ -553,11 +553,15 @@ class Reply:
             self._refuse_repeat(call, changes_things=action.needs_approval)
             started = time.monotonic()
             self._change(part, status="running")
+            if action.needs_approval:
+                self.store.save_message(self.message)  # It no longer waits for you.
             changes = {"status": "done", "result": action.run()}
             if call["name"] in plan.NAMES:
                 self._show_plan()
         except ToolError as error:
             changes = {"status": "error", "result": str(error)}
+            if isinstance(error, TryLater):
+                self._already_read.discard((call["name"], call["args"]))
         except Cancelled:
             raise
         except OSError as error:
@@ -602,6 +606,7 @@ class Reply:
     def _approved(self, part: dict) -> bool:
         if self.store.chat(self.chat_id)["options"].get("auto"):
             return True
+        self._decisions.clear()  # Every yes is for one step only.
         self.state = "waiting"
         self._change(part, status="waiting")
         self.store.save_message(self.message)
@@ -645,7 +650,8 @@ class Reply:
         except ModelError:
             title = ""
         title = title.splitlines()[0].strip(" \"'.“”*#")[:60] if title else ""
-        self._set_title(title or _short(question))
+        if self.store.chat(self.chat_id)["title"] == UNTITLED:  # You may have named it.
+            self._set_title(title or _short(question))
 
     def _set_title(self, title: str) -> None:
         self.store.update_chat(self.chat_id, title=title)

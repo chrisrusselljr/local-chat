@@ -44,7 +44,11 @@ CREATE INDEX IF NOT EXISTS chats_by_update ON chats(updated DESC);
 """
 
 # Added since the first version, so that its chats still open.
-ADDED = {"archived": "REAL", "queue": "TEXT NOT NULL DEFAULT '[]'"}
+ADDED = {
+    "archived": "REAL",
+    "queue": "TEXT NOT NULL DEFAULT '[]'",
+    "summary_saw": "INTEGER NOT NULL DEFAULT 0",  # The newest message it was told.
+}
 
 UNTITLED = "New chat"
 KEEP_DELETED = 30 * 86400  # Seconds a deleted chat can still be restored.
@@ -220,8 +224,8 @@ class Store:
                 "DELETE FROM messages WHERE chat_id = ? AND id >= ?", (chat_id, from_id)
             )
             self._db.execute(
-                "UPDATE chats SET summary = '', summary_through = 0"
-                " WHERE id = ? AND summary_through >= ?",
+                "UPDATE chats SET summary = '', summary_through = 0, summary_saw = 0"
+                " WHERE id = ? AND max(summary_through, summary_saw) >= ?",
                 (chat_id, from_id),
             )
 

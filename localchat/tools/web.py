@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ElementTree
 from html.parser import HTMLParser
 
 from .. import config
-from . import Action, Context, Tool, ToolError
+from . import Action, Context, Tool, ToolError, TryLater, unless_stopped
 
 USER_AGENT = "LocalChat/1.0 (personal desktop app)"
 MAX_BYTES = 3_000_000
@@ -35,7 +35,11 @@ def web_search(context: Context, query: str) -> Action:
     query = query.strip()
     if not 1 <= len(query) <= 400:
         raise ToolError("query must be 1–400 characters.")
-    return Action(f"Searched the web for “{query}”", lambda: _search(query))
+
+    def run() -> str:
+        return unless_stopped(context.cancel, lambda: _search(query))
+
+    return Action(f"Searched the web for “{query}”", run)
 
 
 def _search(query: str) -> str:
@@ -67,7 +71,7 @@ def tavily(query: str, key: str) -> str:
         }
         raise ToolError(reasons.get(error.code, "Web search failed.")) from error
     except (OSError, ValueError, KeyError) as error:
-        raise ToolError("Web search is unavailable. Is the Mac online?") from error
+        raise TryLater("Web search is unavailable. Is the Mac online?") from error
     return _format((r["title"], r["url"], r["content"]) for r in results)
 
 
@@ -83,7 +87,7 @@ def bing(query: str) -> str:
             raise ToolError("Web search returned something unexpected.")
         items = ElementTree.fromstring(body).findall("./channel/item")
     except (OSError, ElementTree.ParseError) as error:
-        raise ToolError("Web search is unavailable. Is the Mac online?") from error
+        raise TryLater("Web search is unavailable. Is the Mac online?") from error
     fields = ("title", "link", "description")
     return _format([item.findtext(field, "") for field in fields] for item in items[:8])
 
@@ -106,7 +110,7 @@ def read_page(context: Context, url: str, part: int = 1) -> Action:
         raise ToolError("url must start with https://.")
 
     def run() -> str:
-        title, text = _fetch(url)
+        title, text = unless_stopped(context.cancel, lambda: _fetch(url))
         parts = max(1, -(-len(text) // PAGE_CHARS))
         if not 1 <= part <= parts:
             raise ToolError(f"This page has {parts} parts.")
@@ -136,7 +140,7 @@ def _fetch(url: str) -> tuple[str, str]:
     except urllib.error.HTTPError as error:
         raise ToolError(f"The page answered with an error ({error.code}).") from error
     except (OSError, http.client.HTTPException, LookupError, ValueError) as error:
-        raise ToolError(f"Could not open the page: {error}.") from error
+        raise TryLater(f"Could not open the page: {error}.") from error
     if kind in ("text/html", "application/xhtml+xml"):
         page = _PageText()
         page.feed(body)
@@ -188,16 +192,21 @@ class _HTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(_PublicHTTPS, request)
 
 
+class _NoFTP(urllib.request.FTPHandler):
+    def ftp_open(self, request):
+        raise urllib.error.URLError("only web pages can be opened")
+
+
 # Redirects go through the same connections, so they are checked too.
 _opener = urllib.request.build_opener(
-    urllib.request.ProxyHandler({}), _HTTPHandler, _HTTPSHandler
+    urllib.request.ProxyHandler({}), _HTTPHandler, _HTTPSHandler, _NoFTP
 )
 
 
 class _PageText(HTMLParser):
     """Keeps the words, headings, links and code of a page; drops the furniture."""
 
-    HIDDEN = {"script", "style", "noscript", "svg", "nav", "footer", "form", "aside"}
+    HIDDEN = {"script", "style", "noscript", "svg", "nav", "footer", "aside"}
     BLOCKS = {"p", "div", "section", "article", "li", "tr", "table", "ul", "ol", "br"}
     HEADINGS = {"h1": "# ", "h2": "## ", "h3": "### ", "h4": "#### "}
 
@@ -213,7 +222,7 @@ class _PageText(HTMLParser):
         if tag in self.HIDDEN:
             self._hidden += 1
         elif tag == "title":
-            self._in_title = True
+            self._in_title = not self._hidden  # An icon can have one too.
         elif tag in self.HEADINGS:
             self._pieces.append(f"\n\n{self.HEADINGS[tag]}")
         elif tag == "pre":

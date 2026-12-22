@@ -54,6 +54,10 @@ class StoreTest(TestCase):
         self.store.restore_chat(self.chat)
         self.assertEqual(self.store.chats() + self.store.shelf(), [])
 
+    def test_images_in_messages_are_kept(self):
+        self.store.add_message(self.chat, "user", [{"type": "image", "id": "a.png"}])
+        self.assertEqual(self.store.purge(), {"a.png"})
+
     def test_images_in_the_queue_are_kept(self):
         image = {"type": "image", "id": "a.png"}
         self.store.update_chat(self.chat, queue=[{"id": "q", "parts": [image]}])
@@ -82,7 +86,7 @@ class StoreTest(TestCase):
     def test_chats_from_the_first_version_still_open(self):
         path = self.home / "old.sqlite"
         old = sqlite3.connect(path)
-        old.executescript(SCHEMA.replace(",\n    archived REAL", ""))
+        old.executescript(SCHEMA)
         old.execute(
             "INSERT INTO chats (id, title, created, updated) VALUES ('a', 'Old', 1, 1)"
         )
@@ -100,6 +104,14 @@ class StoreTest(TestCase):
         self.store.truncate(self.chat, second)
         self.assertEqual(self.store.chat(self.chat)["summary"], "S")
         self.store.truncate(self.chat, first)
+        self.assertEqual(self.store.chat(self.chat)["summary"], "")
+
+    def test_a_summary_that_was_told_of_a_replaced_answer_is_forgotten(self):
+        first, last = self.add("One"), self.add("Two")
+        self.store.update_chat(
+            self.chat, summary="S", summary_through=first, summary_saw=last
+        )
+        self.store.truncate(self.chat, last)
         self.assertEqual(self.store.chat(self.chat)["summary"], "")
 
     def test_replies_cut_off_by_a_crash_are_closed(self):

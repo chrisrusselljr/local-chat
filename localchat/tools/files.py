@@ -45,7 +45,9 @@ def resolve(folder: Path, name: str) -> Path:
     path = (root / Path(name).expanduser()).resolve()
     if not path.is_relative_to(root):
         raise ToolError(f"{name} is outside the chat's folder.")
-    if is_secret(path.relative_to(root)):
+    asked = Path(name)  # A link can have a harmless name on either end.
+    asked = Path(asked.name) if asked.is_absolute() else asked
+    if is_secret(asked) or is_secret(path.relative_to(root)):
         raise ToolError(f"{name} looks like it holds secrets, so it is off limits.")
     return path
 
@@ -143,7 +145,7 @@ def _walk(top: Path):
         return
     for folder, folders, names in os.walk(top):
         folders[:] = sorted(
-            f for f in folders if f not in SKIPPED_FOLDERS | SECRET_FOLDERS
+            f for f in folders if f.lower() not in SKIPPED_FOLDERS | SECRET_FOLDERS
         )
         for name in sorted(names):
             file = Path(folder) / name

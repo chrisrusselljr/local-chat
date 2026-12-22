@@ -38,6 +38,11 @@ def thinking_up_to(tokens: int, level: str = "none") -> dict:
     }
 
 
+NOT_RESPONDING = "The model is not responding. Try again."
+# What talking to it can raise when it is gone, or cut off in the middle of a line.
+UNREACHABLE = (OSError, http.client.HTTPException, ValueError)
+
+
 class Cancelled(Exception):
     """The user pressed Stop."""
 
@@ -224,7 +229,7 @@ class Model:
                     "Quit it, then retry."
                 ) from error
             return False
-        except (OSError, http.client.HTTPException, ValueError):
+        except UNREACHABLE:
             return False
 
     def _read_properties(self) -> None:
@@ -238,9 +243,11 @@ class Model:
     def count_tokens(self, request: dict) -> int:
         """Exact prompt size, chat template and tool definitions included."""
         body = {key: request[key] for key in ("messages", "tools") if key in request}
-        return self._request("POST", "/v1/chat/completions/input_tokens", body)[
-            "input_tokens"
-        ]
+        try:
+            counted = self._request("POST", "/v1/chat/completions/input_tokens", body)
+        except UNREACHABLE as error:
+            raise ModelError(NOT_RESPONDING) from error
+        return counted["input_tokens"]
 
     def complete(self, request: dict, cancel: Cancel) -> str:
         """A short, non-interactive completion (summaries, titles)."""
@@ -284,9 +291,9 @@ class Model:
                 yield chunk
             cancel.check()
             raise ModelError("The model stopped unexpectedly. Try again.")
-        except (OSError, http.client.HTTPException) as error:
+        except UNREACHABLE as error:
             cancel.check()
-            raise ModelError("The model is not responding. Try again.") from error
+            raise ModelError(NOT_RESPONDING) from error
         finally:
             cancel.interrupts(None)
             connection.close()

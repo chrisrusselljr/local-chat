@@ -12,7 +12,7 @@ from localchat.tools import Context, ToolError, github, web
 from .support import TestCase
 
 PAGE = """<html><title>Docs</title><nav>Menu</nav><script>bad()</script>
-<h1>Install</h1><p>Run   it, see <a href="https://a.com/b">the guide</a>.</p>
+<svg><title>Logo</title></svg><form><h1>Install</h1><p>Run   it, see <a href="https://a.com/b">the guide</a>.</p>
 <pre>line 1
   line 2</pre></html>"""
 
@@ -24,6 +24,10 @@ class Site(BaseHTTPRequestHandler):
         if self.path == "/away":
             self.send_response(302)
             self.send_header("Location", "http://127.0.0.1:1/private")
+            return self.end_headers()
+        if self.path == "/ftp":
+            self.send_response(302)
+            self.send_header("Location", "ftp://127.0.0.1:1/private")
             return self.end_headers()
         self.answer(PAGE.encode(), "text/html")
 
@@ -76,6 +80,9 @@ class WebTest(TestCase):
             check.side_effect = ["127.0.0.1", ToolError("Only public websites")]
             with self.assertRaisesRegex(ToolError, "Only public"):
                 web.read_page(self.context, self.site + "/away").run()
+        with patch.object(web, "_public_address", return_value="127.0.0.1"):
+            with self.assertRaisesRegex(ToolError, "only web pages"):
+                web.read_page(self.context, self.site + "/ftp").run()
 
     def test_a_page_becomes_readable_text(self):
         with patch.object(web, "_public_address", return_value="127.0.0.1"):
@@ -83,6 +90,7 @@ class WebTest(TestCase):
         self.assertIn("# Install", text)
         self.assertIn("Run it, see the guide (https://a.com/b).", text)
         self.assertIn("```\nline 1\n  line 2\n```", text)
+        self.assertTrue(text.startswith("Docs\n"))
         self.assertNotIn("Menu", text)
         self.assertNotIn("bad()", text)
 

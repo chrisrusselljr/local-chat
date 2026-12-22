@@ -7,6 +7,7 @@ words and in detail, plus the function that does it. Nothing has happened until
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +20,10 @@ MAX_READ_CHARS = 24_000
 
 class ToolError(Exception):
     """A failure the model should read and react to."""
+
+
+class TryLater(ToolError):
+    """Nothing was wrong with the question, so asking it again is allowed."""
 
 
 @dataclass
@@ -37,6 +42,27 @@ class Action:
     run: Callable[[], str]
     detail: str = ""
     needs_approval: bool = False
+
+
+def unless_stopped(cancel: Cancel, work: Callable):
+    """The result of `work`, but do not wait for a slow website after Stop."""
+    ended, outcome = threading.Event(), {}
+
+    def run() -> None:
+        try:
+            outcome["result"] = work()
+        except Exception as error:
+            outcome["error"] = error
+        ended.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    cancel.interrupts(ended.set)
+    ended.wait()
+    cancel.interrupts(None)
+    cancel.check()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["result"]
 
 
 @dataclass(frozen=True)

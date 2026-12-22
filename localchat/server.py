@@ -100,12 +100,10 @@ class App:
         return self.store.create_chat(_options(request.body))
 
     def chat(self, request, chat_id) -> dict:
-        chat = self.store.chat(chat_id)
-        return {
-            **chat,
-            "messages": self.store.messages(chat_id),
-            "active": self.engine.reply(chat_id) is not None,
-        }
+        # In this order: a reply that ends in between still comes back whole.
+        active = self.engine.reply(chat_id) is not None
+        chat, messages = self.store.chat(chat_id), self.store.messages(chat_id)
+        return {**chat, "messages": messages, "active": active}
 
     def read_ahead(self, request, chat_id) -> dict:
         self.engine.read_ahead(chat_id, request.body.get("typing") is True)
@@ -122,7 +120,8 @@ class App:
             self.store.archive_chat(chat_id, body["archived"] is True)
         if "options" in body:
             changes = _options(body["options"])
-            if changes.get("folder") != chat["options"].get("folder"):
+            folder = chat["options"].get("folder")
+            if changes.get("folder", folder) != folder:
                 changes = {"auto": False} | changes  # That was for the old folder.
             options = {**chat["options"], **changes}
             self.store.update_chat(chat_id, options=options)

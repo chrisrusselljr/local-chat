@@ -1,10 +1,11 @@
 import threading
 import time
+from unittest.mock import patch
 
 from localchat.engine import Busy
-from localchat.model import SHORT_THOUGHT
-from localchat.model import Cancel
+from localchat.model import SHORT_THOUGHT, Cancel
 from localchat.store import plain_text
+from localchat.tools import TryLater, web
 
 from .support import TestCase, call, say, think, tools_in, unfinished
 
@@ -276,6 +277,27 @@ class ToolUseTest(TestCase):
         self.assertEqual(tools_in(reply)[0]["status"], "done")
         self.assertEqual((self.folder / "a.txt").read_text(), "pear\n")
 
+    def test_one_yes_does_not_cover_a_later_step_with_the_same_id(self):
+        first, second = (
+            call(("write_file", {"path": f"{name}.txt", "content": "x"}))
+            for name in ("one", "two")
+        )
+        for chunk in first + second:
+            for piece in chunk["choices"][0]["delta"].get("tool_calls", []):
+                if "id" in piece:
+                    piece["id"] = "same"
+        engine, chat = self.start(first, second)
+        engine.store.add_message(chat, "user", [{"type": "text", "text": "Go"}])
+        engine.model.hold = threading.Event()  # Nothing happens before we watch.
+        reply, answers = engine.start(chat), iter((True, False))
+        events = reply.watch()
+        engine.model.hold.set()
+        for event in iter(events.get, None):
+            if event.get("part", {}).get("status") == "waiting":
+                reply.decide("same", next(answers))
+        self.assertTrue((self.folder / "one.txt").exists())
+        self.assertFalse((self.folder / "two.txt").exists())
+
     def test_a_no_changes_nothing_and_the_model_is_told(self):
         write = {"path": "a.txt", "content": "pear\n"}
         engine, chat = self.start(call(("write_file", write)), say("Understood"))
@@ -304,6 +326,25 @@ class ToolUseTest(TestCase):
         engine, chat = self.start(call(look), call(look), say("Ok"))
         tools = tools_in(self.ask(engine, chat))
         self.assertEqual([tool["status"] for tool in tools], ["done", "error"])
+
+    def test_a_look_up_that_failed_can_be_tried_again(self):
+        look = ("web_search", {"query": "tides"})
+        engine, chat = self.start(call(look), call(look), say("Ok"), web=True)
+        with patch.object(web, "_search", side_effect=[TryLater("Offline."), "Found"]):
+            tools = tools_in(self.ask(engine, chat))
+        self.assertEqual([tool["status"] for tool in tools], ["error", "done"])
+
+    def test_stop_does_not_wait_for_a_slow_website(self):
+        engine, chat = self.start(call(("web_search", {"query": "x"})), web=True)
+        engine.store.add_message(chat, "user", [{"type": "text", "text": "Go"}])
+        asked, answer = threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+        with patch.object(web, "_search", lambda _: (asked.set(), answer.wait(10))):
+            reply = engine.start(chat)
+            self.assertTrue(asked.wait(5))
+            reply.stop()
+            self.assertTrue(reply.finished.wait(5))
+        self.assertEqual(reply.message["meta"]["status"], "stopped")
 
     def test_mistakes_by_the_model_are_answered_not_fatal(self):
         calls = [("nope", {}), ("read_file", {}), ("read_file", {"path": "../x"})]

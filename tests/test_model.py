@@ -31,6 +31,8 @@ class LlamaServer(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         self.send({"choices": [{"delta": {"content": "Hel"}}]})
+        if prompt == "half a line":
+            return self.wfile.write(b'data: {"choices": [')
         if prompt == "hang":
             time.sleep(5)
         if prompt != "die":
@@ -85,6 +87,10 @@ class ModelTest(TestCase):
         self.assertEqual(self.ask("hi"), "Hello")
         self.assertRaisesRegex(ModelError, "Too long.", self.ask, "too long")
         self.assertRaisesRegex(ModelError, "stopped unexpectedly", self.ask, "die")
+        self.assertRaisesRegex(ModelError, "not responding", self.ask, "half a line")
+        with patch.object(config, "MODEL_PORT", 1):  # Nobody is there.
+            with self.assertRaisesRegex(ModelError, "not responding"):
+                self.model.count_tokens({"messages": []})
 
     def test_stop_interrupts_a_silent_model_at_once(self):
         cancel, started = Cancel(), time.monotonic()

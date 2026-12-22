@@ -15,7 +15,15 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from . import Action, Context, Tool, ToolError, numbered_lines
+from . import (
+    Action,
+    Context,
+    Tool,
+    ToolError,
+    TryLater,
+    numbered_lines,
+    unless_stopped,
+)
 from .commands import login_path
 
 MAX_TREE = 400
@@ -23,7 +31,7 @@ MAX_WAIT = 60  # Seconds to wait when GitHub has been asked too often.
 LIMITS = {"search/code": "code_search", "search/repositories": "search"}
 
 
-class TooOften(ToolError):
+class TooOften(TryLater):
     """GitHub allows 10 code searches and 30 other searches a minute."""
 
     def __init__(self, seconds: float) -> None:
@@ -45,14 +53,18 @@ def installed() -> bool:
 
 def _get(context: Context, path: str, *headers: str, **params) -> dict | list:
     """Ask GitHub. If it wants a short break, take it and ask once more."""
+
+    def ask() -> dict | list:
+        return unless_stopped(context.cancel, lambda: _ask(path, *headers, **params))
+
     try:
-        return _ask(path, *headers, **params)
+        return ask()
     except TooOften as limit:
         if limit.seconds > MAX_WAIT:
             raise
         context.on_status(f"GitHub asks to wait {limit.seconds:.0f} seconds")
         context.cancel.wait(limit.seconds)
-        return _ask(path, *headers, **params)
+        return ask()
 
 
 def _ask(path: str, *headers: str, **params) -> dict | list:
@@ -71,7 +83,7 @@ def _ask(path: str, *headers: str, **params) -> dict | list:
             command, capture_output=True, text=True, timeout=30, env=environment
         )
     except subprocess.TimeoutExpired:
-        raise ToolError("GitHub took too long to answer.") from None
+        raise TryLater("GitHub took too long to answer.") from None
     if result.returncode:
         raise _error(path, result.stderr)
     return json.loads(result.stdout)
@@ -87,7 +99,7 @@ def _error(path: str, message: str) -> ToolError:
     if "HTTP 404" in message:
         return NotThere("Not found on GitHub. Check the repository name and path.")
     if "error connecting" in message:
-        return ToolError("GitHub cannot be reached. Is this Mac online?")
+        return TryLater("GitHub cannot be reached. Is this Mac online?")
     return ToolError(f"GitHub: {message.strip()[:300]}")
 
 

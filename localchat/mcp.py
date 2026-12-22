@@ -30,7 +30,7 @@ TOOLS = [
         "description": (
             "Ask the private language model running on this Mac (through the "
             "Local Chat app) and return its answer. Use it when the user asks for the "
-            "local model or local inference, or for text that must not leave the Mac. "
+            "local model or local inference. You still see the prompt and the answer. "
             "It cannot see this conversation, so include all the context it needs. "
             "The exchange appears in the Local Chat app. Pass chat_id to follow up."
         ),
@@ -103,7 +103,7 @@ def ensure_running() -> None:
             model = request("GET", "/api/state")["model"]
             if model["state"] == "ready":
                 return
-            if model["state"] == "error":
+            if model["state"] in ("error", "missing"):
                 raise Failure(f"The local model is unavailable: {model['detail']}")
         except ConnectionError:
             if not launched:

@@ -234,20 +234,22 @@ class History:
         old = self._oldest(recent)
         if not old:
             return
-        summary = self._summarise_in_place(recent, cancel)
-        summary = summary or self._summarise_as_text(old, cancel)
+        told = recent
+        if recent[-1]["meta"].get("status") == "running":
+            told = recent[: _last_question(recent)]
+        # At the end of the finished turns, which the model has just read.
+        summary = self.aside(told, SUMMARISE_ABOVE, SUMMARY_TOKENS, cancel)
+        if not summary:
+            told, summary = old, self._summarise_as_text(old, cancel)
         if not summary:
             raise ModelError("Could not summarise the earlier messages. Try again.")
         cancel.check()
         self.store.update_chat(
-            self.chat_id, summary=summary, summary_through=old[-1]["id"]
+            self.chat_id,
+            summary=summary,
+            summary_through=old[-1]["id"],
+            summary_saw=told[-1]["id"],
         )
-
-    def _summarise_in_place(self, recent: list, cancel: Cancel) -> str:
-        """Ask at the end of the finished turns, which the model has just read."""
-        if recent[-1]["meta"].get("status") == "running":
-            recent = recent[: _last_question(recent)]
-        return self.aside(recent, SUMMARISE_ABOVE, SUMMARY_TOKENS, cancel)
 
     def _summarise_as_text(self, old: list, cancel: Cancel) -> str:
         """The slow way, piece by piece, for a chat too long to read at once."""

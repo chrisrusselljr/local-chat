@@ -26,6 +26,12 @@ class FilesTest(TestCase):
         for name in (".env", ".ENV", ".SSH/config", "id_ecdsa"):
             with self.subTest(name), self.assertRaisesRegex(ToolError, "secrets"):
                 files.read_file(self.context, name)
+        (self.folder / ".SSH").mkdir()
+        (self.folder / ".SSH/notes").write_text("TOKEN")
+        (self.folder / "plain.txt").write_text("harmless")
+        (self.folder / ".env.local").symlink_to(self.folder / "plain.txt")
+        with self.assertRaisesRegex(ToolError, "secrets"):
+            files.read_file(self.context, ".env.local")
         self.assertNotIn(".env", files.list_files(self.context).run())
         self.assertNotIn("TOKEN", files.search_files(self.context, "token").run())
 
@@ -80,6 +86,8 @@ class CommandsTest(TestCase):
             self.run_command("echo oops; exit 3")
         with self.assertRaisesRegex(ToolError, "longer than 1 seconds"):
             self.run_command("sleep 30", seconds=1)
+        with self.assertRaisesRegex(ToolError, "longer than 1 seconds"):
+            self.run_command("sleep 30 > log 2>&1", seconds=1)  # Nothing to read.
 
     def test_stop_ends_the_command_and_everything_it_started(self):
         cancel, started = Cancel(), time.monotonic()

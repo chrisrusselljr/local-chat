@@ -6,6 +6,7 @@ Commands run as you, without a sandbox. That is why they ask first by default.
 from __future__ import annotations
 
 import codecs
+import contextlib
 import functools
 import os
 import selectors
@@ -79,18 +80,20 @@ def _execute(context: Context, command: str, seconds: int) -> str:
 def _collect(context: Context, process, deadline: float) -> tuple[str, str]:
     """Stream output until the command ends, runs too long, or says too much."""
     decode = codecs.getincrementaldecoder("utf-8")("replace").decode
-    chunks, size = [], 0
+    chunks, size, closed = [], 0, False
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
         while True:
             context.cancel.check()  # Some commands ignore a polite request to end.
             if time.monotonic() > deadline:
                 return "".join(chunks), "Stopped: it ran longer than {seconds} seconds"
-            if selector.select(timeout=0.2):
-                data = os.read(process.stdout.fileno(), 65536)
-                if not data:
-                    process.wait()
+            if closed:  # It can go on without a word, with its output in a file.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=0.2)
                     return "".join(chunks), ""
+            elif selector.select(timeout=0.2):
+                data = os.read(process.stdout.fileno(), 65536)
+                closed = not data
                 text = decode(data)
                 chunks.append(text)
                 size += len(text)
