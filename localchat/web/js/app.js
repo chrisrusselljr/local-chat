@@ -8,7 +8,7 @@ import { ask, isMenuOpen, openMenu, tell } from "./menu.js";
 import { AssistantMessage, imagesOf, textOf, userMessage } from "./messages.js";
 import { mark, unmark } from "./find.js";
 import { ModelPicker } from "./models.js";
-import { checkForUpdates, getAttention, newerVersion, saveFile } from "./native.js";
+import { appVersion, checkForUpdates, getAttention, newerVersion, saveFile } from "./native.js";
 import { Follower, places } from "./scroll.js";
 import { Sidebar } from "./sidebar.js";
 
@@ -793,7 +793,11 @@ async function lookForUpdate() {
   $("update").hidden = !version;
   $("update").textContent = version ? `Local Chat ${version} is available` : "";
 }
-$("update").addEventListener("click", checkForUpdates);
+for (const id of ["update", "version"]) $(id).addEventListener("click", checkForUpdates);
+appVersion().then((version) => {
+  $("version").hidden = !version;
+  $("version").textContent = version ?? "";
+});
 setInterval(lookForUpdate, 60 * 60 * 1000);
 lookForUpdate();
 

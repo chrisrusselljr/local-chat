@@ -113,8 +113,8 @@ finds its instructions in [AGENTS.md](AGENTS.md).
 
 Later, if you want them:
 
-- **A newer version.** The sidebar tells you when there is one. Click it, or choose
-  **Local Chat › Check for Updates…**. Your chats and models stay.
+- **A newer version.** The sidebar tells you when there is one. Click it, or the
+  version number in the corner below your chats. Your chats and models stay.
 - **Another model.** Click the model's name in the message box, then **Add a model…**. You
   can paste the link of any GGUF model on Hugging Face. See [Models](docs/models.md).
 - **GitHub search.** `brew install gh`, then `gh auth login`.

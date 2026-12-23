@@ -33,7 +33,7 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         if ProcessInfo.processInfo.environment["AS_APP"] != nil {
             let bridge = """
                 window.sent = [];
-                window.webkit.messageHandlers.app = { postMessage: async (message) => void sent.push(message) };
+                window.webkit.messageHandlers.app = { postMessage: async (message) => (sent.push(message), message.action === "version" ? "1.1" : null) };
                 """
             web.configuration.userContentController.addUserScript(
                 WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
