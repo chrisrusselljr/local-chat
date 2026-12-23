@@ -8,7 +8,7 @@ import { api } from "./api.js";
 import { $, dress } from "./dom.js";
 import { openMenu } from "./menu.js";
 import { dictation } from "./native.js";
-import { markQuestions } from "./question.js";
+import { punctuate } from "./punctuate.js";
 
 const rewords = {
   get: () => localStorage.getItem("reword") !== "no",
@@ -79,7 +79,7 @@ export class Dictation {
   heard({ session, text, done, problem }) {
     if (!this.listening || session !== this.session) return;
     if (this.edited) return this.cancel();
-    const words = done ? markQuestions(text) : text;
+    const words = done ? punctuate(text) : text;
     if (words) this.fill(words);
     if (!done) return;
     this.show("off");

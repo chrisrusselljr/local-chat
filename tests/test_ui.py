@@ -676,22 +676,67 @@ class InterfaceTest(PageTestCase):
         """
         )
 
+    def test_excited_words_get_an_exclamation_mark(self):
+        self.check(
+            """
+            const { punctuate } = await import("/js/punctuate.js");
+            const lines = (text) => text.trim().split("\\n").map((line) => line.trim());
+            equal(lines(`
+            That's awesome
+            Wow, this looks amazing.
+            Oh my god
+            No way
+            Let's go.
+            This is so cool
+            I love it
+            I'm so excited to try this
+            Thank you so much
+            Yes, it finally works
+            What a great idea
+            Happy birthday Sam
+            Congratulations on the launch
+            I'm really excited about this
+            This is the best
+            You're amazing`).filter((line) => !/[^.]!$/.test(punctuate(line))), []);
+            const plain = lines(`
+            That's fine.
+            Great.
+            Nice
+            That's not awesome
+            This is the amazing one
+            Let's go with the second option
+            Let's go over it again.
+            I love it when the tests are fast but this is slow
+            I love this but change the colour
+            I can't wait for the build to finish because the train leaves at five today
+            No way to do that
+            It works
+            Thanks
+            What a user sees first is the menu
+            What a function returns
+            Make it awesome
+            The wow effect`);
+            equal(plain.map(punctuate), plain);
+            equal(punctuate("That's awesome. Can you ship it. Do it today."), "That's awesome! Can you ship it? Do it today.");
+        """
+        )
+
     def test_question_marks_in_all_sorts_of_sentences(self):
         """Each line is how it should end up. It is dictated without the marks."""
         lines = (ROOT / "tests/questions.txt").read_text().splitlines()
         self.check(
             f"const lines = {json.dumps(lines)};"
             + """
-            const { markQuestions } = await import("/js/question.js");
+            const { punctuate } = await import("/js/punctuate.js");
             const dictated = (line) => line.replaceAll("? ", ". ").replace(/\\?$/, "");
-            equal(lines.filter((line) => markQuestions(dictated(line)) !== line), []);
+            equal(lines.filter((line) => punctuate(dictated(line)) !== line), []);
         """
         )
 
     def test_dictated_questions_get_a_question_mark(self):
         self.check(
             """
-            const { markQuestions } = await import("/js/question.js");
+            const { punctuate } = await import("/js/punctuate.js");
             const lines = (text) => text.trim().split("\\n").map((line) => line.trim());
             const missed = lines(`
             Can you just improve the dictation of local chat
@@ -730,7 +775,7 @@ class InterfaceTest(PageTestCase):
             Why does it say that
             How big is it
             What are people saying about it
-            `).filter((line) => !markQuestions(line).endsWith("?"));
+            `).filter((line) => !punctuate(line).endsWith("?"));
             equal(missed, []);
             const wrong = lines(`
             Do it again.
@@ -750,7 +795,6 @@ class InterfaceTest(PageTestCase):
             Turn right
             Show me everything you can do
             Make it so that when you click it opens
-            What a great idea
             I know what it is
             Explain why the sky is blue
             Let me know when you are done
@@ -763,10 +807,10 @@ class InterfaceTest(PageTestCase):
             Tell me what you would do
             How I did it was simple
             Can openers are useful
-            `).filter((line) => markQuestions(line) !== line);
+            `).filter((line) => punctuate(line) !== line);
             equal(wrong, []);
-            equal(markQuestions("I opened main.py. How do I run it. It uses 3.12."), "I opened main.py. How do I run it? It uses 3.12.");
-            equal(markQuestions("Is this ok? Yes. Wait! What next"), "Is this ok? Yes. Wait! What next?");
+            equal(punctuate("I opened main.py. How do I run it. It uses 3.12."), "I opened main.py. How do I run it? It uses 3.12.");
+            equal(punctuate("Is this ok? Yes. Wait! What next"), "Is this ok? Yes. Wait! What next?");
         """
         )
 

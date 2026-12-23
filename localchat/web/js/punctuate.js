@@ -1,6 +1,6 @@
 /**
- * Question marks for dictated English. macOS often ends a question with a full stop or
- * nothing at all. This goes by how questions are built: “can you…”, “how do I…”, “…isn’t it”.
+ * Question and exclamation marks for dictated English. macOS often ends a question with a
+ * full stop or nothing at all. This goes by how questions are built: “can you…”, “how do I…”, “…isn’t it”.
  * When it is not sure, it leaves the sentence alone.
  */
 
@@ -54,9 +54,30 @@ function asks(sentence) {
   return Boolean(later) && STARTS.some((start) => start.test(later));
 }
 
-/** The same words, with a question mark after each question that lacks one. */
-export function markQuestions(text) {
+const STRONG = words("awesome amazing incredible fantastic brilliant insane unbelievable wonderful gorgeous");
+const VERY = "(?:(?:so|really|absolutely|just|pretty|totally) )*";
+// Only the words can tell, because macOS does not pass on how they were said. So these
+// are words that hardly anyone says flatly. “Great” and “nice” are not among them.
+const EXCITED = new RegExp(`^(?:oh |yes |yeah |and |man |dude )*(?:${[
+  "(?:wow|whoa|woah|yay|hooray|woohoo|congrats|congratulations)(?: \\S+){0,7}",
+  "(?:no way|let's go|(?:hell|heck) (?:yeah|yes)|(?:this|that|you)(?:'s| is|'re| are) the best|oh my (?:god|gosh)|holy \\w+|thank you so much|thanks so much)",
+  `(?:(?:that|this|it|you|they)(?:'s| is|'re| are| looks?| sounds?| was) )?${VERY}${STRONG}`,
+  "(?:that|this|it)(?:'s| is| looks| sounds| was) so (?:cool|good|great|fun|nice|fast|beautiful)",
+  "i (?:really |absolutely )?love (?:it|this|that)(?: so much)?",
+  "i(?:'m| am) (?:so|really) (?:excited|happy|glad|proud|pumped)(?: \\S+){0,6}",
+  "i can't wait(?: \\S+){0,6}",
+  "it finally works|we did it|happy (?:birthday|new year)(?: \\S+){0,2}",
+  "(?:great|good|nice|amazing|awesome) (?:job|work)",
+  `what an? (?:${STRONG}|great|good|cool|nice|lovely|beautiful|mess|day|relief|win|shame|nightmare)(?: \\w+)?`,
+].join("|")})$`);
+
+/** The same words, ending in “?” or “!” where they ask or cheer without a mark. */
+export function punctuate(text) {
   // A dot inside “main.py” or “3.5” does not end a sentence.
   return text.replace(/((?:[^.!?\n]|[.!?](?!\s|$))+)(?:\.(?=\s|$)|(?=\n|$))/g, (sentence, said) =>
-    asks(said) ? `${said.trimEnd()}?` : sentence);
+    asks(said) ? `${said.trimEnd()}?` : cheers(said) ? `${said.trimEnd()}!` : sentence);
+}
+
+function cheers(sentence) {
+  return EXCITED.test(sentence.toLowerCase().replaceAll("’", "'").replaceAll(",", "").replace(/\s+/g, " ").trim());
 }

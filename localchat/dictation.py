@@ -20,7 +20,8 @@ new requirements, no guesses, no advice.
 Tuesday” becomes “on Tuesday”.
 - Fix words that were misheard, using this conversation for names and technical terms.
 - Stay in their voice, speaking to you as “you”, with normal capitals and punctuation. \
-A question ends with a question mark, even if none was dictated.
+A question ends with a question mark, even if none was dictated, and an exclamation \
+mark they have stays.
 - Say what they want first, then the details. Use a short list only for three or more \
 separate requests. A short message stays one line.
 
