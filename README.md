@@ -82,8 +82,10 @@ still says no to some things. [Models](docs/models.md) has every choice.
   back for 30 days.
 - **Your choice of model and effort.** Switch models from the message box. Pick Fast,
   Balanced or Deep.
-- **Claude can call it.** Ask Claude to use your local model, and the exchange shows up
-  in the app. See [Use it from Claude](docs/use-from-claude.md).
+- **AI agents can run it.** Claude, or any app that speaks MCP, can ask your local model, leave
+  it working, and find, read and tidy the chats it started, from this Mac or another one.
+  Your own chats and every approval stay with you. See
+  [Use it from Claude](docs/use-from-claude.md).
 
 ## Install
 

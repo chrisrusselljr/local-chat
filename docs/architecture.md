@@ -26,7 +26,7 @@ else to install. If Homebrew has a newer llama.cpp, that one is used. Each part 
 | `localchat/dictation.py` | Rewords dictated speech into a clear message |
 | `localchat/suggest.py` | Guesses your next message |
 | `localchat/tools/` | Files, commands, web, GitHub, checklist |
-| `localchat/mcp.py` | Lets Claude ask the local model |
+| `localchat/mcp.py` | Lets Claude and other AI apps use Local Chat |
 | `localchat/web/` | The interface |
 
 ## Decisions worth knowing
@@ -78,6 +78,11 @@ the chat could have steered it. So it never contains a link, because links you w
 without asking. In a chat that does not ask before it acts, Return only fills it in. When a
 reply asks about you there is no suggestion, and neither is there one that states facts
 about you: models make them up.
+
+**An AI app is a guest.** Its requests carry a header, and `App.check_agent` lets them use a
+short list of routes, in chats that an AI app started. You can share the others. Another
+program running as you could leave the header out, so this limits what a well-behaved AI app
+does. It is not a wall against malware.
 
 **Tools say what they will do before they do it.** Each call becomes an `Action` with a
 title, a detail such as a diff, and a function. Anything that changes the Mac waits for a

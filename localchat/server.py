@@ -45,6 +45,10 @@ class BadRequest(ValueError):
     pass
 
 
+class NotForAgents(Exception):
+    """Only the person at the Mac may do or see this."""
+
+
 class App:
     def __init__(self, store: Store, model: Model) -> None:
         self.store, self.model = store, model
@@ -60,7 +64,35 @@ class App:
             "search": config.SEARCH_KEY.exists(),
             "download": self.downloads.status(),
             "problem": hardware.check.problem(),
+            "agents": config.AGENTS_SEE_ALL.exists(),
         }
+
+    def set_agents(self, request) -> dict:
+        """Whether AI apps may use every chat, or only those they started."""
+        if request.body.get("all") is True:
+            config.AGENTS_SEE_ALL.touch()
+        else:
+            config.AGENTS_SEE_ALL.unlink(missing_ok=True)
+        return {}
+
+    def check_agent(self, action, chat_id: str = "") -> None:
+        """What an AI app may do. It can never approve a step, see a key or erase."""
+        if action not in FOR_AGENTS:
+            raise NotForAgents("Only the user can do this, in the Local Chat window.")
+        if not chat_id:
+            return
+        chat = self.store.chat(chat_id, deleted=action is App.restore_chat)
+        if chat["agent"]:
+            return
+        if not config.AGENTS_SEE_ALL.exists():
+            raise NotForAgents(
+                "This is the user's own chat. They can share their chats with AI apps "
+                "from the ••• menu at the top of a chat in Local Chat."
+            )
+        if action is App.send and chat["options"].get("auto"):
+            raise NotForAgents(
+                "This chat acts without asking, so only the user can write in it."
+            )
 
     def restart_model(self, request) -> dict:
         self.model.restart()
@@ -127,13 +159,16 @@ class App:
         return {}
 
     def chats(self, request) -> dict:
-        return {"chats": self.store.chats(request.query.get("q", "").strip())}
+        chats = self.store.chats(request.query.get("q", "").strip())
+        if request.agent and not config.AGENTS_SEE_ALL.exists():
+            chats = [chat for chat in chats if chat["agent"]]
+        return {"chats": chats}
 
     def shelf(self, request) -> dict:
         return {"chats": self.store.shelf()}
 
     def create_chat(self, request) -> dict:
-        return self.store.create_chat(_options(request.body))
+        return self.store.create_chat(_options(request.body), request.agent)
 
     def chat(self, request, chat_id) -> dict:
         # In this order: a reply that ends in between still comes back whole.
@@ -158,6 +193,8 @@ class App:
             self.store.archive_chat(chat_id, body["archived"] is True)
         if "options" in body:
             changes = _options(body["options"])
+            if request.agent and changes.get("auto"):
+                raise NotForAgents("Only the user can let a chat act without asking.")
             folder = chat["options"].get("folder")
             if changes.get("folder", folder) != folder:
                 changes = {"auto": False} | changes  # That was for the old folder.
@@ -261,6 +298,7 @@ ROUTES = [
     ("POST", r"/api/download", App.download),
     ("DELETE", r"/api/download", App.cancel_download),
     ("PUT", r"/api/search-key", App.save_search_key),
+    ("PUT", r"/api/agents", App.set_agents),
     ("POST", r"/api/images", App.upload),
     ("POST", r"/api/reword", App.reword),
     ("GET", r"/api/chats", App.chats),
@@ -280,6 +318,23 @@ ROUTES = [
     ("POST", r"/api/chats/(\w[\w-]*)/stop", App.stop),
     ("POST", r"/api/chats/(\w[\w-]*)/decide", App.decide),
 ]
+
+
+FOR_AGENTS = {
+    App.state,
+    App.models,
+    App.switch_model,
+    App.chats,
+    App.create_chat,
+    App.chat,
+    App.update_chat,
+    App.delete_chat,
+    App.restore_chat,
+    App.send,
+    App.stop,
+    App.unqueue,
+    App.upload,
+}
 
 
 def _options(values: dict) -> dict:
@@ -311,6 +366,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     body: dict
     query: dict
+    agent = False  # Whether an AI app asks, through the MCP server.
 
     def handle_any(self) -> None:
         url = urlsplit(self.path)
@@ -323,15 +379,22 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and not url.path.startswith("/api/"):
                 return self._file(unquote(url.path))
             self.body = self._read_body()
+            self.agent = "X-Local-Chat-Agent" in self.headers
             if match := re.fullmatch(r"/api/chats/([\w-]+)/events", url.path):
+                if self.agent:
+                    self.app.check_agent(App.chat, match[1])
                 return self._events(match[1])
             for method, pattern, action in ROUTES:
                 match = re.fullmatch(pattern, url.path)
                 if match and method == self.command:
+                    if self.agent:
+                        self.app.check_agent(action, *match.groups()[:1])
                     return self._json(action(self.app, self, *match.groups()))
             self._error(HTTPStatus.NOT_FOUND, "Not found.")
         except NotFound as error:
             self._error(HTTPStatus.NOT_FOUND, str(error))
+        except NotForAgents as error:
+            self._error(HTTPStatus.FORBIDDEN, str(error))
         except Busy as error:
             self._error(HTTPStatus.CONFLICT, str(error))
         except (

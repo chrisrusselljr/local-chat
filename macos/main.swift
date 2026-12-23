@@ -18,7 +18,7 @@ final class Backend {
     func start() throws {
         let output = Pipe()
         process.executableURL = try Backend.findPython()
-        process.arguments = ["-B", "-m", "localchat", "--attached"]
+        process.arguments = ["-B", "-P", "-m", "localchat", "--attached"]
         process.environment = ProcessInfo.processInfo.environment.merging(
             ["PYTHONPATH": Bundle.main.resourcePath!]
         ) { $1 }

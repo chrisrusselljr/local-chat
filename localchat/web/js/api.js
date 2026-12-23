@@ -44,6 +44,7 @@ export const api = {
   decide: (id, call_id, allow) => call("POST", `/chats/${id}/decide`, { id: call_id, allow }),
   saveSearchKey: (key) => call("PUT", "/search-key", { key }),
   reword: (chat, text) => call("POST", "/reword", { chat, text }),
+  shareWithAgents: (all) => call("PUT", "/agents", { all }),
   upload: (type, data) => call("POST", "/images", { type, data }),
 };
 

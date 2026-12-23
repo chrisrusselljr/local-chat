@@ -95,6 +95,7 @@ class FakeModel:
             "detail": self.error,
             "name": self.name,
             "vision": self.vision,
+            "context": self.context,
             "small": self.small,
         }
 
@@ -138,21 +139,13 @@ class TestCase(unittest.TestCase):
         self.home = Path(temporary.name).resolve()
         self.folder = self.home / "project"
         self.folder.mkdir()
-        places = {
-            "MODELS": "models",
-            "IMAGES": "images",
-            "BACKUPS": "backups",
-            "MODEL_CHOICE": "model-choice",
-            "SEARCH_KEY": "search-key",
-            "API_KEY": "api-key",
-            "ADDRESS": "address",
-            "MODEL_LOG": "model.log",
-            "DOWNLOAD": "download.json",
-        }
-        for name, place in places.items():
-            patcher = patch.object(config, name, self.home / place)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        real = config.HOME  # Every place in it, so that no test can reach your chats.
+        for name, place in list(vars(config).items()):
+            if isinstance(place, Path) and place.is_relative_to(real):
+                moved = self.home / place.relative_to(real)
+                patcher = patch.object(config, name, moved)
+                patcher.start()
+                self.addCleanup(patcher.stop)
         for folder in (config.MODELS, config.IMAGES, config.BACKUPS):
             folder.mkdir()
         fine = hardware.Check()  # A Mac that can run models, whatever this one is.

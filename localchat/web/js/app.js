@@ -25,6 +25,7 @@ let firstShown = 0;
 let readAhead;
 let model = { state: "starting" };
 let hasSearchKey = true; // Until told otherwise.
+let shared = false; // Whether AI apps may use every chat.
 let problem = ""; // Why models cannot run on this Mac.
 let download = null; // The model being downloaded, if any.
 
@@ -541,6 +542,12 @@ function transcript() {
   return [`# ${chat.title}`, ...body].join("\n\n") + "\n";
 }
 
+/** Let AI apps connected to Local Chat use every chat, or only those they started. */
+async function share(all) {
+  await api.shareWithAgents(all);
+  shared = all;
+}
+
 function openChatMenu() {
   const item = (label, action) => ({ label, action: guard(action) });
   openMenu($("chat-menu"), [
@@ -552,6 +559,11 @@ function openChatMenu() {
     item(suggests.get() ? "Stop suggesting messages" : "Suggest what to write next", () => {
       suggests.set(!suggests.get());
       offerNext();
+    }),
+    item(shared ? "Keep my chats from AI apps" : "Let AI apps use all my chats", async () => {
+      await share(!shared);
+      if (shared) notify("AI apps you connected can now read and use all your chats.", "Undo", guard(() => share(false)));
+      else toast("AI apps only see chats they started");
     }),
   ]);
 }
@@ -629,6 +641,7 @@ async function refreshState() {
   sidebar.update({ active: state.active });
   if (ended || unknown) sidebar.refresh();
   hasSearchKey = state.search;
+  shared = state.agents;
   problem = state.problem;
   const before = model.state;
   if (JSON.stringify(state.model) !== JSON.stringify(model)) {

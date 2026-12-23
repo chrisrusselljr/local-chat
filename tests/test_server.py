@@ -1,8 +1,13 @@
 import http.client
 import json
+import os
+import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 from localchat import config, mcp
@@ -10,6 +15,8 @@ from localchat.server import App, serve
 from localchat.store import Store
 
 from .support import FakeModel, TestCase, call, say
+
+ROOT = Path(__file__).parent.parent
 
 
 class ServerTestCase(TestCase):
@@ -140,6 +147,151 @@ class McpTest(ServerTestCase):
         text, _ = self.tool("ask_local_model", prompt="Go", folder=str(self.folder))
         self.assertIn("Waiting for the user to approve", text)
 
+    def started(self, answer: str = "Four", **arguments) -> str:
+        """A chat that an AI app started."""
+        self.model.steps = [say(answer)]
+        text, _ = self.tool("ask_local_model", **{"prompt": "2+2?"} | arguments)
+        return text.split("chat_id: ")[1].rstrip("]")
+
+    def test_an_agent_finds_reads_changes_and_deletes_its_chats(self):
+        chat = self.started()
+        self.assertIn(chat, self.tool("list_local_chats")[0])
+        self.assertIn(chat, self.tool("list_local_chats", query="four")[0])
+        self.assertIn("No chats", self.tool("list_local_chats", query="five")[0])
+        text = self.tool("read_local_chat", chat_id=chat)[0]
+        for part in ("effort balanced", "## User, message", "2+2?", "Four"):
+            self.assertIn(part, text)
+        self.tool(
+            "update_local_chat",
+            chat_id=chat,
+            title="Sums",
+            effort="deep",
+            archived=True,
+        )
+        text = self.tool("read_local_chat", chat_id=chat)[0]
+        self.assertIn("# Sums\neffort deep, web off, archived", text)
+        self.assertNotIn(chat, self.tool("list_local_chats")[0])
+        self.assertIn("30 days", self.tool("delete_local_chat", chat_id=chat)[0])
+        self.assertTrue(self.tool("read_local_chat", chat_id=chat)[1])
+        self.tool("delete_local_chat", chat_id=chat, restore=True)
+        self.assertFalse(self.tool("read_local_chat", chat_id=chat)[1])
+
+    def test_an_agent_reads_a_long_chat_in_parts(self):
+        chat = self.store.create_chat(agent=True)["id"]
+        for number in range(5):
+            text = f"Part {number}. " + "x" * 15000
+            self.store.add_message(chat, "user", [{"type": "text", "text": text}])
+        text = self.tool("read_local_chat", chat_id=chat)[0]
+        self.assertIn("3 earlier messages", text)
+        self.assertNotIn("Part 2", text)
+        before = int(text.split("before=")[1].split(".")[0])
+        text = self.tool("read_local_chat", chat_id=chat, before=before, limit=1)[0]
+        self.assertIn("Part 2", text)
+        self.assertNotIn("Part 3", text)
+
+    def test_an_agent_leaves_work_running_queues_more_and_stops_it(self):
+        self.model.hold = threading.Event()
+        text, _ = self.tool("ask_local_model", prompt="Go", wait=False)
+        chat = text.split("chat_id: ")[1].rstrip("]")
+        self.assertIn("running", self.tool("local_chat_status")[0])
+        self.tool("ask_local_model", prompt="Then this", chat_id=chat, wait=False)
+        text = self.tool("read_local_chat", chat_id=chat)[0]
+        self.assertIn("still replying, 1 waiting to be sent", text)
+        text = self.tool("stop_local_reply", chat_id=chat)[0]
+        self.assertEqual(text, "Stopped.\nNot sent: Then this")
+        text = self.tool("check_local_reply", chat_id=chat)[0]
+        self.assertIn("It was stopped.", text)
+        self.assertEqual(self.store.chat(chat)["queue"], [])
+        self.assertIn("Nothing", self.tool("stop_local_reply", chat_id=chat)[0])
+
+    def test_an_agent_can_show_it_a_picture(self):
+        picture = self.home / "a.png"
+        picture.write_bytes(b"\x89PNG")
+        chat = self.started(images=[str(picture)])
+        self.assertIn("[An image]", self.tool("read_local_chat", chat_id=chat)[0])
+        for bad in ("/nope.png", str(config.DATABASE)):
+            self.assertTrue(
+                self.tool("ask_local_model", prompt="Look", images=[bad])[1]
+            )
+
+    def test_your_own_chats_are_private_until_you_share_them(self):
+        mine = self.store.create_chat()["id"]
+        self.store.update_chat(mine, title="My diary")
+        self.store.add_message(mine, "user", [{"type": "text", "text": "Dear diary"}])
+        uses = [
+            ("read_local_chat", {}),
+            ("check_local_reply", {}),
+            ("stop_local_reply", {}),
+            ("update_local_chat", {"title": "x"}),
+            ("delete_local_chat", {}),
+            ("delete_local_chat", {"restore": True}),
+            ("ask_local_model", {"prompt": "What is in it?"}),
+        ]
+        for name, arguments in uses:
+            text, failed = self.tool(name, chat_id=mine, **arguments)
+            self.assertTrue(failed and "user's own chat" in text, name)
+        for query in ("", "diary"):
+            text = self.tool("list_local_chats", query=query)[0]
+            self.assertNotIn(mine, text)
+            self.assertNotIn("Dear", text)
+        self.assertEqual(self.store.chat(mine)["title"], "My diary")
+        self.call("PUT", "/api/agents", {"all": True})
+        self.assertIn("My diary", self.tool("list_local_chats")[0])
+        self.assertIn("Dear diary", self.tool("read_local_chat", chat_id=mine)[0])
+        self.call("PUT", "/api/agents", {"all": False})
+        self.assertTrue(self.tool("read_local_chat", chat_id=mine)[1])
+
+    def test_an_agent_cannot_approve_or_take_more_rights(self):
+        self.model.steps = [call(("run_command", {"command": "touch made"}))]
+        self.tool("ask_local_model", prompt="Go", folder=str(self.folder))
+        chat = self.store.chats()[0]["id"]
+        self.assertIn("approve: ", self.tool("local_chat_status")[0])
+        mine = self.store.create_chat({"folder": str(self.folder), "auto": True})["id"]
+        waiting = self.store.messages(chat)[-1]["parts"][-1]["id"]
+        self.call("PUT", "/api/agents", {"all": True})
+        refused = [
+            ("POST", f"/api/chats/{chat}/decide", {"id": waiting, "allow": True}),
+            ("PATCH", f"/api/chats/{chat}", {"options": {"auto": True}}),
+            ("POST", f"/api/chats/{mine}/messages", {"text": "Delete it all"}),
+            ("PUT", "/api/agents", {"all": True}),
+            ("PUT", "/api/search-key", {"key": "x"}),
+            ("DELETE", f"/api/shelf/{chat}", None),
+            ("GET", "/api/shelf", None),
+            ("POST", "/api/download", {}),
+        ]
+        for method, path, body in refused:
+            with self.assertRaises(mcp.Failure, msg=path):
+                mcp.request(method, path, body)
+        self.assertFalse((self.folder / "made").exists())
+        self.assertFalse(self.store.chat(chat)["options"].get("auto"))
+
+    def test_an_agent_sees_the_models_and_is_told_when_one_is_missing(self):
+        self.assertIn("Qwen Test, ready", self.tool("local_chat_status")[0])
+        text, failed = self.tool("switch_local_model", model="Other")
+        self.assertTrue(failed and "Not installed: Other" in text)
+
+    def test_nothing_in_the_folder_it_is_started_from_is_run(self):
+        """Claude starts these wherever it works, which may hold anything."""
+        for name in ("json.py", "localchat.py"):
+            (self.folder / name).write_text("print('planted')")
+        scripts = self.home / "app"  # Laid out as inside the app.
+        scripts.mkdir()
+        (scripts / "localchat").symlink_to(ROOT / "localchat")
+        (scripts / "runtime/python/bin").mkdir(parents=True)
+        (scripts / "runtime/python/bin/python3").symlink_to(sys.executable)
+        for script in ("local-chat-mcp", "local-chat-model"):
+            shutil.copy(ROOT / "macos" / script, scripts)
+            result = subprocess.run(
+                [scripts / script],
+                cwd=self.folder,
+                env=os.environ | {"LOCAL_CHAT_HOME": str(self.home)},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            self.assertNotIn("planted", result.stdout + result.stderr, script)
+
     def test_problems_are_reported_as_tool_errors(self):
         for arguments in ({}, {"prompt": "x", "folder": "/nope"}):
             self.assertTrue(self.tool("ask_local_model", **arguments)[1])
@@ -149,6 +301,8 @@ class McpTest(ServerTestCase):
         for arguments, problem in (
             ({"prompt": "Hi", "mood": "good"}, "no option called mood"),
             ({}, "also needs: prompt"),
+            ({"prompt": 3}, "prompt must be text"),
+            ({"prompt": "Hi", "effort": "huge"}, "effort must be fast or balanced"),
         ):
             params = {"name": "ask_local_model", "arguments": arguments}
             result = mcp.handle("tools/call", params)
