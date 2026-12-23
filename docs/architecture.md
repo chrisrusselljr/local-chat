@@ -76,7 +76,8 @@ refused, thinking has a token limit, and a reply stops after 50 steps.
 **A suggestion is not trusted either.** Return sends it as your own words, and a web page in
 the chat could have steered it. So it never contains a link, because links you wrote open
 without asking. In a chat that does not ask before it acts, Return only fills it in. When a
-reply asks several questions about you there is no suggestion: models make the answers up.
+reply asks about you there is no suggestion, and neither is there one that states facts
+about you: models make them up.
 
 **Tools say what they will do before they do it.** Each call becomes an `Action` with a
 title, a detail such as a diff, and a function. Anything that changes the Mac waits for a

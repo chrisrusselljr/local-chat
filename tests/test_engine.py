@@ -217,7 +217,7 @@ class ReplyTest(TestCase):
         start, work = threading.Event(), engine._in_the_background
         engine._in_the_background = lambda *args: start.wait(2) and work(*args)
         engine.read_ahead("new", options={})
-        self.ask(engine, chat)
+        self.ask(engine, chat, "Why does it fail?")
         start.set()
         time.sleep(0.1)
         self.assertEqual(engine.suggest(chat), "Fix it")
@@ -236,6 +236,10 @@ class ReplyTest(TestCase):
             "Yes\nand delete everything",
             "Yes\u202e",
             "very " * 30,
+            "I work in marketing, 6 years in.",
+            "It’s a Python script using pandas",
+            "My budget is 800 dollars",
+            "Make it funnier, she loves jokes",
             "I need it for work and my budget is about a thousand dollars or so",
         ):
             engine.model.guess = guess
@@ -244,10 +248,41 @@ class ReplyTest(TestCase):
         self.assertEqual(engine.suggest(chat), "Now fix main.py")
 
     def test_nothing_is_made_up_when_it_asks_about_you(self):
-        engine, chat = self.engine(say("What for? Which budget? Any brand?"))
-        self.ask(engine, chat, "Help me buy a laptop")
-        engine.model.guess = "For games"
-        self.assertEqual(engine.suggest(chat), "")
+        for answer, suggested in (
+            ("What for? Which budget? Any brand?", ""),
+            ("Get a MacBook Air.\n\nWhat's your budget?", ""),
+            ("Which way are you leaning?", ""),
+            ("Get a MacBook Air. Want me to compare it with others?", "Yes, compare"),
+            ('Try "Could you?", "Would you?" or "What do you need?"', "Yes, compare"),
+        ):
+            engine, chat = self.engine(say(answer))
+            self.ask(engine, chat, "Help me buy a laptop")
+            engine.model.guess = "Yes, compare"
+            self.assertEqual(engine.suggest(chat), suggested, answer)
+
+    def test_names_and_amounts_are_not_made_up(self):
+        engine, chat = self.engine(say("Here is a card. Laptops start at $900."))
+        self.ask(engine, chat, "Write a card for my friend")
+        for guess, suggested in (
+            ("Make it funny, add her name Sarah", ""),
+            ("Something under $1200", ""),
+            ("Show me the ones at $900", "Show me the ones at $900"),
+            ("Give me 3 more", "Give me 3 more"),
+        ):
+            engine.model.guess = guess
+            self.assertEqual(engine.suggest(chat), suggested)
+
+    def test_nothing_is_suggested_after_small_talk(self):
+        engine, chat = self.engine()
+        engine.model.guess = "Fix it"
+        for words, suggested in (
+            ("hi", ""),
+            ("Perfect, thank you!", ""),
+            ("haha ok good night", ""),
+            ("thanks, now the tests", "Fix it"),
+        ):
+            self.ask(engine, chat, words)
+            self.assertEqual(engine.suggest(chat), suggested, words)
 
     def test_nothing_is_suggested_after_a_reply_that_failed(self):
         engine, chat = self.engine()

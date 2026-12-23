@@ -676,6 +676,18 @@ class InterfaceTest(PageTestCase):
         """
         )
 
+    def test_question_marks_in_all_sorts_of_sentences(self):
+        """Each line is how it should end up. It is dictated without the marks."""
+        lines = (ROOT / "tests/questions.txt").read_text().splitlines()
+        self.check(
+            f"const lines = {json.dumps(lines)};"
+            + """
+            const { markQuestions } = await import("/js/question.js");
+            const dictated = (line) => line.replaceAll("? ", ". ").replace(/\\?$/, "");
+            equal(lines.filter((line) => markQuestions(dictated(line)) !== line), []);
+        """
+        )
+
     def test_dictated_questions_get_a_question_mark(self):
         self.check(
             """
@@ -822,6 +834,54 @@ class InterfaceTest(PageTestCase):
             await settled();
             await pause(150);
             equal(offered(), null);
+        """
+        )
+
+    def test_only_a_suggestion_you_can_see_is_sent(self):
+        self.model.guess = "Fix it"
+        self.check(
+            self.SUGGEST
+            + """
+            send("Why?");
+            await until(offered);
+            await pause(450);
+            const ignores = async (what) => {
+              equal(offered(), null, what);
+              key("Enter");
+              key("Tab");
+              await pause(60);
+              equal([asked(), $("#prompt").value.trim()], [["Why?"], ""], what);
+            };
+            type(" ");
+            await ignores("a space");
+            type("\\n");
+            await ignores("an empty line");
+            type("");
+            equal(offered(), "Fix it");
+            key("ArrowUp");
+            await until(() => $("#prompt").value === "Why?");
+            type("");
+            await ignores("changing an earlier message");
+        """
+        )
+
+    def test_no_suggestion_beside_a_picture(self):
+        self.model.guess = "Fix it"
+        self.check(
+            self.SUGGEST
+            + """
+            send("Why?");
+            await until(offered);
+            const canvas = document.createElement("canvas");
+            const picture = await new Promise((done) => canvas.toBlob(done));
+            const files = new DataTransfer();
+            files.items.add(new File([picture], "a.png", { type: "image/png" }));
+            $("#file").files = files.files;
+            $("#file").dispatchEvent(new Event("change"));
+            await until(() => $(".attachment"));
+            await until(() => !offered());
+            $(".attachment button").click();
+            equal(offered(), "Fix it");
         """
         )
 

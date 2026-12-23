@@ -41,11 +41,11 @@ export class Composer {
         if (!this.empty) this.submit(first);
         else if (first) onHurry();
         else if (event.repeat) return;
-        else if (!this.suggestion) onAllow();
+        else if (!this.offer) onAllow();
         else if (Date.now() - this.suggestedAt > TOO_SOON) this.submit();
-      } else if ((event.key === "Tab" || event.key === "ArrowRight") && !event.shiftKey && this.empty && this.suggestion) {
+      } else if ((event.key === "Tab" || event.key === "ArrowRight") && !event.shiftKey && this.offer) {
         event.preventDefault();
-        this.write(this.suggestion);
+        this.write(this.offer);
       } else if (event.key === "ArrowUp" && this.empty) {
         event.preventDefault();
         onEditLast();
@@ -85,6 +85,12 @@ export class Composer {
 
   get empty() {
     return !this.prompt.value.trim() && !this.images.length;
+  }
+
+  /** The suggestion, while it is what the box shows. Only then can a key send it. */
+  get offer() {
+    const shows = !this.prompt.value && !this.images.length && !this.replacing && !this.listening;
+    return shows ? this.suggestion : "";
   }
 
   /** Switch to a chat: its draft, its options. */
@@ -134,9 +140,8 @@ export class Composer {
   }
 
   drawHint() {
-    const offers = Boolean(this.suggestion) && !this.listening;
-    this.prompt.placeholder = this.listening ? "Listening…" : this.suggestion || "Ask anything";
-    $("composer").classList.toggle("suggests", offers);
+    this.prompt.placeholder = this.listening ? "Listening…" : this.offer || "Ask anything";
+    $("composer").classList.toggle("suggests", Boolean(this.offer));
     $("keys").textContent = this.options.auto ? "⇥ use" : "↩ send  ⇥ edit";
     this.fit();
   }
@@ -174,8 +179,8 @@ export class Composer {
     if (this.busy && this.empty) return this.onStop();
     if (this.uploading) return;
     if (this.empty) {
-      if (!this.suggestion) return;
-      this.write(this.suggestion);
+      if (!this.offer) return;
+      this.write(this.offer);
       if (this.options.auto) return; // Nothing would ask you before it acts, so read it first.
     }
     const message = { text: this.prompt.value.trim(), images: this.images.map(({ id }) => id) };
@@ -187,7 +192,7 @@ export class Composer {
 
   changed() {
     drafts.set(this.id, this.prompt.value);
-    this.fit();
+    this.drawHint();
     this.drawSend();
   }
 
@@ -203,7 +208,7 @@ export class Composer {
   drawSend() {
     const send = $("send");
     const stops = this.busy && this.empty;
-    send.disabled = this.empty && !this.busy && !this.suggestion;
+    send.disabled = this.empty && !this.busy && !this.offer;
     send.title = stops ? "Stop (Esc)" : this.busy ? "Send after this reply (↩), or now (⌘↩)" : "Send (↩)";
     send.toggleAttribute("data-stops", stops);
     dress(send, stops ? "stop" : "arrowUp");
