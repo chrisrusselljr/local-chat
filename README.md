@@ -45,10 +45,9 @@ lists apps that do. Whether it will be *fast* depends on the chip:
   opt out, where they can. Here your chats stay on your Mac.
 - **It is yours.** It works on a plane, and nobody can change it, limit it or take it away.
 
-People run models like these for blunt answers, fiction that is not toned down, health,
-legal or personal questions they would rather not upload, private code, and **security
-testing**, which is why I made it. It also works [next to Claude](docs/use-from-claude.md),
-which can hand it work.
+People use their own for straight answers, for health, legal or personal questions they would
+rather not upload, for private code, and for **security testing**, which is why I made it. It
+also works [next to Claude](docs/use-from-claude.md), which can hand it work.
 
 **An answer is not always right.** A model that fits on a laptop is less capable than the
 largest hosted ones, and it can be confidently wrong. Check what matters, and read a command
