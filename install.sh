@@ -12,9 +12,18 @@ stop() { echo "$1" >&2; exit 1 }
 [[ $(uname -s) == Darwin && $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]] ||
   stop "Local Chat needs a Mac with an Apple chip (M1 or newer)."
 [[ $(sw_vers -productVersion) != 1[0-2].* ]] || stop "Local Chat needs macOS 13 or newer."
-if pgrep -f "$app/Contents/MacOS/" > /dev/null; then
-  stop "Local Chat is open. Quit it, then run this again."
-fi
+is_open() { pgrep -f "$app/Contents/MacOS/" > /dev/null }
+
+# Asks the app to quit, as its own menu does, so it can ask about an unfinished reply.
+quit_app() {
+  osascript -l JavaScript - "$app" > /dev/null <<'END'
+ObjC.import("AppKit");
+function run([path]) {
+  for (const app of ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications))
+    if (!app.bundleURL.isNil() && ObjC.unwrap(app.bundleURL.path) === path) app.terminate;
+}
+END
+}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -26,6 +35,12 @@ curl -fsSL --retry 3 -o "$work/Local-Chat.zip.sha256" "$from/Local-Chat.zip.sha2
 
 ditto -x -k "$work/Local-Chat.zip" "$work/new"
 codesign --verify --deep --strict "$work/new/Local Chat.app"
+if is_open; then
+  echo "Closing Local Chat. If it asks about a reply, choose Quit."
+  quit_app
+  for _ in {1..${LOCAL_CHAT_WAIT:-60}}; do is_open || break; sleep 1; done
+  ! is_open || stop "Local Chat is still open, so nothing changed. Quit it, then run this again."
+fi
 [[ -d "$app" ]] && had=yes || had=
 rm -rf "$app"
 ditto "$work/new/Local Chat.app" "$app"

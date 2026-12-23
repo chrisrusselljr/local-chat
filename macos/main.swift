@@ -377,6 +377,8 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
             NSApp.requestUserAttention(.informationalRequest)  // Does nothing while active.
         case "chooseFolder":
             return chooseFolder { reply($0, nil) }
+        case "version":
+            return reply(version, nil)
         case "newerVersion":
             Task { @MainActor in reply(await newerVersion(), nil) }
             return

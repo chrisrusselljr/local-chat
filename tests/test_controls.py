@@ -543,6 +543,16 @@ class InTheAppTest(PageTestCase):
 
     native = True
 
+    def test_the_version_shows_and_a_click_checks_for_a_newer_one(self):
+        self.check(
+            """
+            const version = await until(() => $("#version:not([hidden])"));
+            equal(version.textContent, "1.1");
+            version.click();
+            equal(sent.at(-1).action, "checkForUpdates");
+        """
+        )
+
     def test_a_newer_version_shows_until_checking_is_turned_off(self):
         self.check(
             """
