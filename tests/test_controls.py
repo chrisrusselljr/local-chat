@@ -146,6 +146,25 @@ class ControlsTest(Clicking):
         """
         )
 
+    def test_sharing_your_chats_with_ai_apps(self):
+        self.check(
+            """
+            send("Hi");
+            await settled();
+            const shared = async () => (await (await fetch("/api/state")).json()).agents;
+            const offers = (label) => until(() => ($("#chat-menu").click(), option(label)));
+            equal(await shared(), false);
+            (await offers("Let AI apps use all my chats")).click();
+            await offers("Keep my chats from AI apps");
+            equal(await shared(), true);
+            await press("Undo");
+            (await offers("Let AI apps use all my chats")).click();
+            (await offers("Keep my chats from AI apps")).click();
+            await offers("Let AI apps use all my chats");
+            equal(await shared(), false);
+        """
+        )
+
     def test_deleting_for_good_asks_first(self):
         chat = self.store.create_chat()["id"]
         self.store.delete_chat(chat)

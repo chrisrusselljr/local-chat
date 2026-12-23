@@ -15,6 +15,7 @@ DATABASE = HOME / "chats.sqlite"
 API_KEY = HOME / "api-key"
 MODEL_CHOICE = HOME / "model-choice"
 SEARCH_KEY = HOME / "search-key"
+AGENTS_SEE_ALL = HOME / "agents-see-all"  # There when AI apps may read every chat.
 ADDRESS = HOME / "address"  # Where the running app listens; the MCP server reads it.
 MODEL_LOG = HOME / "model.log"
 DOWNLOAD = HOME / "download.json"  # A model that has not arrived completely.

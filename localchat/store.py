@@ -48,6 +48,7 @@ ADDED = {
     "archived": "REAL",
     "queue": "TEXT NOT NULL DEFAULT '[]'",
     "summary_saw": "INTEGER NOT NULL DEFAULT 0",  # The newest message it was told.
+    "agent": "INTEGER NOT NULL DEFAULT 0",  # Whether an AI app started it.
 }
 
 UNTITLED = "New chat"
@@ -84,13 +85,13 @@ class Store:
         messages, and says which message matched last."""
         if not query:
             rows = self._all(
-                "SELECT id, title, updated FROM chats"
+                "SELECT id, title, updated, agent FROM chats"
                 " WHERE deleted IS NULL AND archived IS NULL ORDER BY updated DESC"
             )
             return [dict(row) for row in rows]
         pattern = "%" + _escape_like(query) + "%"
         rows = self._all(
-            "SELECT c.id, c.title, c.updated, c.archived, m.id AS message, m.text AS snippet"
+            "SELECT c.id, c.title, c.updated, c.archived, c.agent, m.id AS message, m.text AS snippet"
             " FROM chats c LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages"
             "  WHERE chat_id = c.id AND text LIKE :q ESCAPE '\\')"
             " WHERE c.deleted IS NULL"
@@ -112,18 +113,19 @@ class Store:
         )
         return [dict(row) for row in rows]
 
-    def create_chat(self, options: dict | None = None) -> dict:
+    def create_chat(self, options: dict | None = None, agent: bool = False) -> dict:
         chat_id, now = uuid.uuid4().hex, time.time()
         self._run(
-            "INSERT INTO chats (id, title, options, created, updated)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (chat_id, UNTITLED, json.dumps(options or {}), now, now),
+            "INSERT INTO chats (id, title, options, created, updated, agent)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (chat_id, UNTITLED, json.dumps(options or {}), now, now, agent),
         )
         return self.chat(chat_id)
 
-    def chat(self, chat_id: str) -> dict:
+    def chat(self, chat_id: str, deleted: bool = False) -> dict:
         rows = self._all(
-            "SELECT * FROM chats WHERE id = ? AND deleted IS NULL", (chat_id,)
+            "SELECT * FROM chats WHERE id = ? AND (deleted IS NULL OR ?)",
+            (chat_id, deleted),
         )
         if not rows:
             raise NotFound("This chat no longer exists.")
