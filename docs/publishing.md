@@ -4,9 +4,17 @@ For whoever looks after the repository.
 
 ## A version
 
-Set the version in `macos/Info.plist`, then push a tag such as `v1.1`. GitHub runs the
-tests, builds the app, and drafts a release with `Local-Chat.zip` and its checksum. Check
-the draft and publish it. The README's download link and `install.sh` then serve it.
+Set the version in `macos/Info.plist` and merge that. Write what is new for the people
+using it in a file outside the repository. Then, on an Apple chip Mac with an up-to-date
+`main`:
+
+```bash
+make release NOTES="$HOME/notes.md"
+```
+
+This runs the tests, builds the app, and publishes `Local-Chat.zip` with its checksum. If
+a test fails, nothing is published. The README's download link and `install.sh` then serve
+the new version, and apps in use tell their owners within a day.
 
 A published version is final: GitHub does not let its tag or files change. To fix one,
 release the next.
