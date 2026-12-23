@@ -40,6 +40,10 @@ export const dictation = isNative ? {
 /** Bounce the Dock icon once if you are in another app. */
 export const getAttention = () => bridge?.postMessage({ action: "attention" });
 
+/** The version to update to, if the app found one. A browser has nothing to update. */
+export const newerVersion = async () => bridge?.postMessage({ action: "newerVersion" });
+export const checkForUpdates = () => bridge.postMessage({ action: "checkForUpdates" });
+
 /** Let empty title bar space move and zoom the window. */
 if (isNative) {
   document.documentElement.classList.add("native");

@@ -35,6 +35,18 @@ def late(path: str | tuple[str, ...], seconds: float, times: int = 1000):
     return patch.object(Handler, "do_GET", do_GET)
 
 
+def when_asked(path: str, act):
+    """The page can tell the test something by asking for `path`."""
+    answer = Handler.do_GET
+
+    def do_GET(handler):
+        if handler.path == path:
+            act()
+        answer(handler)
+
+    return patch.object(Handler, "do_GET", do_GET)
+
+
 class Clicking(PageTestCase):
     def check(self, script: str) -> None:
         super().check(MORE_HELPERS + script)
@@ -365,25 +377,27 @@ class GettingAModelTest(Clicking):
         self.model.missing = True
 
     def test_one_click_downloads_a_model_and_the_app_is_ready(self):
-        self.hub.delay = 0.25
-        self.check(
+        self.hub.hold_at = 5000  # However slow this Mac is, the page sees it half done.
+        with when_asked("/go-on", self.hub.go_on.set):
+            self.check(
+                """
+                await until(() => $("#setup .primary"));
+                equal($("#welcome-title").textContent, "Welcome to Local Chat");
+                equal([$("#starters").hidden, $("#notice").hidden], [true, true]);
+                equal(all("#setup .primary").length, 1);
+                equal(all("#maker a").map((link) => link.href), ["https://www.chrisrusselljr.com/", "https://x.com/chrisrusselljr"]);
+                equal($("#maker").getBoundingClientRect().height > 0, true, "who made it shows");
+                $("#setup .primary").click();
+                const bar = await until(() => $("#setup progress"));
+                await until(() => bar.value > 0.2 && bar.value < 1, "progress moves");
+                fetch("/go-on");
+                equal($("#setup .amount").textContent.includes("GB"), true);
+                await until(() => $("#setup").hidden, "chat is ready");
+                equal([$("#starters").hidden, $("#welcome-title").textContent], [false, "What are you working on?"]);
+                equal($("#maker").hidden, true, "and leaves once you can chat");
+                equal([document.activeElement.id, $("#toast").hidden], ["prompt", true]);
             """
-            await until(() => $("#setup .primary"));
-            equal($("#welcome-title").textContent, "Welcome to Local Chat");
-            equal([$("#starters").hidden, $("#notice").hidden], [true, true]);
-            equal(all("#setup .primary").length, 1);
-            equal(all("#maker a").map((link) => link.href), ["https://www.chrisrusselljr.com/", "https://x.com/chrisrusselljr"]);
-            equal($("#maker").getBoundingClientRect().height > 0, true, "who made it shows");
-            $("#setup .primary").click();
-            const bar = await until(() => $("#setup progress"));
-            await until(() => bar.value > 0.2 && bar.value < 1, "progress moves");
-            equal($("#setup .amount").textContent.endsWith("GB"), true);
-            await until(() => $("#setup").hidden, "chat is ready");
-            equal([$("#starters").hidden, $("#welcome-title").textContent], [false, "What are you working on?"]);
-            equal($("#maker").hidden, true, "and leaves once you can chat");
-            equal([document.activeElement.id, $("#toast").hidden], ["prompt", true]);
-        """
-        )
+            )
 
     def test_a_late_list_does_not_replace_a_download_in_progress(self):
         self.hub.delay = 1
@@ -525,9 +539,32 @@ class GettingAModelTest(Clicking):
 
 
 class InTheAppTest(PageTestCase):
-    """The Mac app does the copying itself, through its own bridge."""
+    """What the Mac app does itself, through its own bridge."""
 
     native = True
+
+    def test_a_newer_version_shows_until_checking_is_turned_off(self):
+        self.check(
+            """
+            const app = webkit.messageHandlers.app;
+            const post = app.postMessage;
+            let newer = "1.2";
+            app.postMessage = async (message) => {
+              await post(message);
+              return message.action === "newerVersion" ? newer : null;
+            };
+            const update = $("#update");
+            await until(() => sent.some(({ action }) => action === "newerVersion"), "it asks by itself");
+            equal(update.hidden, true);
+            await localChat.lookForUpdate();
+            equal([update.hidden, update.textContent], [false, "Local Chat 1.2 is available"]);
+            update.click();
+            equal(sent.at(-1).action, "checkForUpdates");
+            newer = null;
+            await localChat.lookForUpdate();
+            equal(update.hidden, true);
+        """
+        )
 
     def test_formatted_text_goes_through_the_app(self):
         self.model.steps = [say("Some **bold** words")]

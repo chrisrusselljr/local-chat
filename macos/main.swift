@@ -197,10 +197,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             items.forEach(parent.submenu!.addItem)
             return parent
         }
+        let daily = item("Check for Updates Daily", #selector(toggleDailyCheck))
+        daily.state = checksDaily ? .on : .off
         let bar = NSMenu()
         bar.addItem(menu("Local Chat", [
             item("About Local Chat", #selector(showAbout)),
             item("Check for Updates…", #selector(checkForUpdates)),
+            daily,
             .separator(),
             item("Web Search Key…", #selector(addSearchKey)),
             item("Open Source Licences", #selector(showLicences)),
@@ -276,30 +279,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
-    /// Asks GitHub only when you choose this: the app never looks by itself.
     @objc private func checkForUpdates() {
         Task { @MainActor in
-            let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
+            let latest = await latestVersion()
+            let offer = latest.map(isNewer) ?? true
             let alert = NSAlert()
-            alert.messageText = "Could not check for updates"
-            alert.informativeText = "GitHub did not answer. Try again later, or look at the download page."
-            var offer = true
-            let address = URL(string: "https://api.github.com/repos/chrisrusselljr/local-chat/releases/latest")!
-            if let (data, _) = try? await URLSession.shared.data(from: address),
-                let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let tag = release["tag_name"] as? String
-            {
-                let latest = tag.trimmingCharacters(in: ["v"])
-                offer = latest.compare(current, options: .numeric) == .orderedDescending
+            if let latest {
                 alert.messageText = offer ? "Local Chat \(latest) is available" : "Local Chat is up to date"
                 alert.informativeText = offer
-                    ? "You have \(current). Download the new one, quit Local Chat, and replace it in Applications. Your chats and models stay."
-                    : "You have \(current), the latest version."
+                    ? "You have \(version). Download the new one, quit Local Chat, and replace it in Applications. Your chats and models stay."
+                    : "You have \(version), the latest version."
+            } else {
+                alert.messageText = "Could not check for updates"
+                alert.informativeText = "GitHub did not answer. Try again later, or look at the download page."
             }
             if offer { alert.addButton(withTitle: "Open Download Page") }
             alert.addButton(withTitle: offer ? "Later" : "OK")
             if alert.runModal() == .alertFirstButtonReturn, offer { openProject("/releases/latest") }
         }
+    }
+    @objc private func toggleDailyCheck(_ item: NSMenuItem) {
+        checksDaily.toggle()
+        item.state = checksDaily ? .on : .off
+        call("lookForUpdate")
     }
     @objc private func showHelp() { openProject("#first-steps") }
     @objc private func reportProblem() { openProject("/issues/new/choose") }
@@ -312,6 +314,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showData() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         NSWorkspace.shared.open(support.appendingPathComponent("Local Chat"))
+    }
+}
+
+// MARK: - Updates
+
+extension AppDelegate {
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
+    }
+
+    private var checksDaily: Bool {
+        get { UserDefaults.standard.object(forKey: "checksDaily") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "checksDaily") }
+    }
+
+    private func isNewer(_ other: String) -> Bool {
+        other.compare(version, options: .numeric) == .orderedDescending
+    }
+
+    /// Asks GitHub, or returns nil when it does not answer. The usual headers would tell
+    /// it the version of the app and of macOS, and the language, so these replace them.
+    @MainActor private func latestVersion() async -> String? {
+        let address = "https://api.github.com/repos/chrisrusselljr/local-chat/releases/latest"
+        var request = URLRequest(url: URL(string: address)!, timeoutInterval: 15)
+        request.setValue("Local Chat", forHTTPHeaderField: "User-Agent")
+        request.setValue("en", forHTTPHeaderField: "Accept-Language")
+        guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(for: request),
+            let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let tag = release["tag_name"] as? String
+        else { return nil }
+        let latest = tag.trimmingCharacters(in: ["v"])
+        UserDefaults.standard.set(latest, forKey: "latestVersion")
+        UserDefaults.standard.set(Date(), forKey: "lastChecked")
+        return latest
+    }
+
+    /// For the page, which asks every hour. GitHub is asked once a day, or never when off.
+    @MainActor private func newerVersion() async -> String? {
+        guard checksDaily else { return nil }
+        let last = UserDefaults.standard.object(forKey: "lastChecked") as? Date ?? .distantPast
+        if abs(last.timeIntervalSinceNow) > 86_400 { _ = await latestVersion() }
+        guard let latest = UserDefaults.standard.string(forKey: "latestVersion") else { return nil }
+        return isNewer(latest) ? latest : nil
     }
 }
 
@@ -332,6 +377,11 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
             NSApp.requestUserAttention(.informationalRequest)  // Does nothing while active.
         case "chooseFolder":
             return chooseFolder { reply($0, nil) }
+        case "newerVersion":
+            Task { @MainActor in reply(await newerVersion(), nil) }
+            return
+        case "checkForUpdates":
+            checkForUpdates()
         case "copy":
             copy(html: body["html"] ?? "", text: body["text"] ?? "")
         case "startDictation":
