@@ -143,7 +143,8 @@ TOOLS = [
     Tool(
         "run_command",
         "Run a zsh command in the folder and return its output. "
-        "Not interactive: no prompts, editors or servers that never exit.",
+        "Not interactive: no prompts, editors or servers that never exit. "
+        "Never change a file's text with it: edit_file shows the person what changes.",
         {
             "command": {"type": "string"},
             "timeout_seconds": {

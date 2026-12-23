@@ -53,12 +53,13 @@ export class Follower {
   /** Every automatic move lands exactly at the end, so an upward one is the reader's. */
   notice() {
     const { scrollTop, scrollHeight } = this.scroller;
-    // Content that shrinks pulls the view up too, even if it has grown again by now.
+    // Content that shrinks pulls the view up too, even if it has grown again by now. When it
+    // is as tall as before, only the distance tells: a line of status is less than NEAR.
     const movedUp = scrollTop < this.lastTop - 2 && scrollHeight === this.lastHeight;
     const movedDown = scrollTop > this.lastTop;
     this.lastTop = scrollTop;
     this.lastHeight = scrollHeight;
-    if (movedUp && this.distance > 2) this.set(false);
+    if (movedUp && this.distance >= NEAR) this.set(false);
     else if (movedDown && this.distance < NEAR) this.set(true);
   }
 

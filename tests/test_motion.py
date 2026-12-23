@@ -38,6 +38,28 @@ class MotionTest(PageTestCase):
         """
         )
 
+    def test_a_line_that_is_swapped_for_another_does_not_stop_the_following(self):
+        self.model.steps = [say("\n\n".join(f"Line {n}" for n in range(60)))]
+        self.check(
+            """
+            send("Go");
+            await settled();
+            await until(() => gap() < 2);
+            const line = $("#thread").appendChild(document.createElement("div"));
+            line.style.height = "25px";
+            await until(() => gap() < 2);
+            await pause(50);
+            line.style.height = "5px";
+            $("#scroller").scrollTop; // The page is measured before the next line is there.
+            line.style.height = "25px";
+            equal(gap() > 2, true, "it was pulled up");
+            await pause(50);
+            line.style.height = "300px";
+            await pause(100);
+            equal([gap() < 2, $("#to-bottom").hidden], [true, true]);
+        """
+        )
+
     def test_a_reply_only_grows_while_commands_run(self):
         self.model.steps = [
             call(("run_command", {"command": "seq 40; sleep 0.3"})),
