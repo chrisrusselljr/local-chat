@@ -63,7 +63,10 @@ still says no to some things. [Models](docs/models.md) has every choice.
   Docs and Notes, clean text in Messages, columns in a spreadsheet. A prompt it writes
   for another assistant copies in one piece, Markdown and code blocks included.
 - **Say it instead.** Dictate, and the model turns your ramble into a clear message for
-  you to check. macOS does the listening, on this Mac.
+  you to check, question marks included. macOS does the listening, on this Mac.
+- **It suggests what to ask next.** After a reply, a likely next message waits in the empty
+  box. Return sends it, Tab lets you edit it, and typing replaces it. To turn this off, use
+  the ••• menu at the top of a chat.
 - **Keep typing while it answers.** Messages queue up, in several chats at once, and an
   urgent one can go first.
 - **You always see what it is doing.** A checklist for bigger jobs, one line per step,
@@ -161,7 +164,8 @@ rest is calculated, so [your results](docs/performance.md#measure-your-mac) are 
 | ⌘K | Search chats |
 | ⌃⌘S | Show or hide the sidebar |
 | ↩ / ⇧↩ | Send / new line. During a reply, the message waits its turn |
-| ↩ in an empty box | Allow the step it asks about |
+| ↩ in an empty box | Allow the step it asks about, or send the suggested message |
+| ⇥ or → in an empty box | Put the suggested message in the box, to edit it |
 | ⌘↩ | Send now: the reply stops, keeps what it wrote, and yours is answered |
 | ⌘D | Dictate. Right-click the microphone to keep your exact words |
 | ⇧⌘C | Copy the last code block, or the last reply as Markdown |

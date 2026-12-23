@@ -1,0 +1,225 @@
+Which model is best for coding?
+Which tests failed?
+Which means we have to wait
+Which makes sense
+What works for me is tea
+What changed is the port
+What changed in the last release?
+What makes this so slow?
+Who changed the config?
+Who knows
+Any luck with the build?
+Any idea why it's slow?
+Any file will do
+Any time you want
+How many tests failed?
+How many times I've told you
+How easy is it?
+How nice of you
+How people use this is up to them
+Whats next?
+Hows it look?
+Why not just delete it?
+If you need anything can I help?
+When the battery is low is it slower?
+When it is done it is done
+If it can we should use it
+If you can you should
+If the test is green we can merge
+Before we merge can we run the tests?
+Once you're finished is there more to do?
+If that is what you want then do it
+After that we are done
+When I click the button is it supposed to close?
+He asked could you send the file
+They said would you mind waiting
+I need you to check if the server is up
+Check whether it is running
+Find out who wrote this
+Figure out why it crashed
+Show me which files changed
+Show me what you can do
+Can we make it blue?
+Can the app run offline?
+Can people contribute?
+Will the old links still work?
+Will Smith was in that movie
+Does anyone use this?
+Does Python have a switch statement?
+Is Python slower than Rust?
+Is Rust hard to learn?
+Are Macs good for this?
+Did Sam approve it?
+Should we wait for GitHub?
+Should users see this?
+Would React be better?
+Do not touch that file
+Do whatever you want
+Do some research on this
+Have fun
+Have these been tested?
+What are the main risks here and how do we avoid them?
+Let's do it. What's next?
+I like it but can we make it faster?
+I like it so much
+So I was thinking maybe we could add a search bar
+Maybe we could add a search bar
+Maybe you can check the logs
+Please can you check the logs?
+Please check the logs
+Hey can you hear me?
+Hi there how are you?
+Good morning what's on the list for today?
+Um yeah so what do you think?
+And then what?
+Or is that too much?
+You think so
+You mean the blue one
+You want me to do it
+That can't be right can it?
+That's it isn't it?
+We should ship it shouldn't we?
+I don't think so do you?
+It is what it is
+That's what I was asking
+That's how it is
+That is why I like it
+The reason is it was slow
+My question is what happens next
+Where I live it's cold
+Where it says name put mine
+When I was young we had no phones
+What a great idea
+What I want is a list
+What you did was great
+What we need is more time
+How I feel about it is complicated
+How about tomorrow?
+How big should the button be?
+How fast can it go?
+How do I say thank you in Japanese?
+Could have been worse
+Would love that
+Would you rather have speed or quality?
+Is there
+Were there any errors?
+Was the meeting moved?
+Has the bug been fixed?
+Has been fixed
+Had it worked I would be happy
+Won't work
+Won't that break it?
+Don't you think it's too big?
+Don't you dare
+Don't worry about it
+Can't you just use the old one?
+Can't wait
+Run the tests. Did they pass? If so merge it.
+Is GitHub down?
+Is Netlify free?
+Are tests required?
+Are we there yet?
+Was going to say the same
+Was thinking about lunch
+Is working now
+Is not working
+Are being built
+Were waiting on GitHub
+Did not see that
+Did that already
+Did Sam reply?
+Does pressing enter send it?
+Does everything still work?
+Does nobody use it?
+Has Sam replied?
+Has nothing to do with it
+Has potential
+Can Qwen read pictures?
+Can confirm
+Can relate
+Could work
+Could Sam do it instead?
+Should Postgres run on the same box?
+Should work now
+Should probably restart it
+Would recommend
+Would Friday work?
+Will it be done by Friday?
+Will fix it later
+What does this error mean?
+What do you recommend?
+What did I just say?
+What size should the icon be?
+What I don't get is the error
+What matters is the speed
+What looks best is the blue one
+What colour
+Why are there two of these?
+Why would anyone want that?
+Why I like it is simple
+How much memory does it use?
+How much is it?
+How hard would it be to add search?
+How do people usually do this?
+How it works is a mystery
+How long is a piece of string?
+How far along are we?
+How often do you back up?
+Where do the files go?
+Where can I download it?
+Where the files go doesn't matter
+Who should I ask?
+Who can see this?
+Whoever broke it should fix it
+When does the sale end?
+When you get a minute call me
+When I press return it sends
+Which button do I press?
+Which model should we use for the demo?
+Which reminds me I need milk
+Whose laptop is this?
+I'm not sure what that means
+I want to know how it works
+I want to know if you can help
+Let me know if you can make it
+Let me know what you think
+See if you can find it
+Ask Sam if he is coming
+Please make sure it is tested
+Add a button that says can you help
+Change the title to what is new
+Put it where it was
+The app is slow and I don't know why
+The app is slow, why is that?
+It crashed again, can you fix it?
+It crashed again can you see why?
+Thanks can you also add a test?
+Okay cool so is it ready to ship?
+No I meant the other one
+Yes do that
+Yes please do it
+Yeah that works
+Yeah but is it safe?
+It's not too late is it?
+You didn't delete it did you?
+You can do that can't you?
+You know how it is
+There is one more thing
+There you are
+If you were me what would you do?
+If it breaks tell me
+If it is it is
+After lunch can we talk?
+Since you are here can I ask something?
+Before you go is there a backup?
+Before you go save your work
+Good question
+Any other ideas?
+Anything else
+Anyone home
+Everything all right
+Makes sense
+Not sure why it does that
+Is that so? I had no idea. Tell me more.
+Version 2.5 is out. Should I update? I use it daily.
+First fix the bug. Second, is the README right?

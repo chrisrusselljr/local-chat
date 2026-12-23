@@ -19,7 +19,8 @@ new requirements, no guesses, no advice.
 - When they correct themselves, what they said last counts. “On Monday, no sorry, on \
 Tuesday” becomes “on Tuesday”.
 - Fix words that were misheard, using this conversation for names and technical terms.
-- Stay in their voice, speaking to you as “you”, with normal capitals and punctuation.
+- Stay in their voice, speaking to you as “you”, with normal capitals and punctuation. \
+A question ends with a question mark, even if none was dictated.
 - Say what they want first, then the details. Use a short list only for three or more \
 separate requests. A short message stays one line.
 

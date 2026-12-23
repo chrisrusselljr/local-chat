@@ -27,7 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
 
-from . import dictation
+from . import dictation, suggest
 from .history import History
 from .model import THOUGHT_ROOM, Cancel, Cancelled, Model, ModelError, thinking_up_to
 from .store import UNTITLED, NotFound, Store, close_open_tools, plain_text
@@ -190,7 +190,12 @@ class Engine:
             blank = {"options": options, "summary": "", "summary_through": 0}
             unsaved = SimpleNamespace(chat=lambda _: blank)
             load = self.prepare(chat_id, unsaved).history.load
-            work = lambda _, cancel: load([HELLO], cancel)
+
+            def work(_, cancel: Cancel) -> None:
+                if self._loaded and not asleep:
+                    raise Cancelled  # A chat was answered before this could start.
+                load([HELLO], cancel)
+
         elif asleep or chat_id != self._loaded:
             work = self.store.messages(chat_id) and self.prepare(chat_id).history.load
         else:
@@ -256,6 +261,21 @@ class Engine:
             return words
         finally:
             self.turn.release()
+
+    def suggest(self, chat_id: str) -> str:
+        """What you may write next. Empty without a good guess, or when the model would
+        have to read the chat again for it."""
+        guesses = []
+
+        def guess(messages: list, cancel: Cancel) -> None:
+            finished = messages and messages[-1]["meta"].get("finish") == "stop"
+            if finished and self._loaded == chat_id:
+                history = self.prepare(chat_id).history
+                guesses.append(suggest.suggest(history, messages, cancel))
+
+        if self._loaded == chat_id and not self.model.asleep():
+            self._in_the_background(chat_id, guess, Cancel())
+        return guesses[0] if guesses else ""
 
     def prepare(self, chat_id: str, store: Store | None = None) -> Setup:
         store = store or self.store

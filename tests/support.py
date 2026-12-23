@@ -81,6 +81,7 @@ class FakeModel:
         self.hold: threading.Event | None = None  # Pauses each reply when set.
         self.error = ""
         self.warmed_up = 0
+        self.guess = "NONE"  # What you may write next.
         self.sleeping = False
         self.small = False
         self.missing = False  # No model yet, until one lands in the folder.
@@ -116,6 +117,8 @@ class FakeModel:
         if "Dictated words:" in prompt:
             self.reworded = request
             return "Fix the failing test."
+        if "Predict the message" in prompt:
+            return self.guess
         if request["max_tokens"] == 1:
             self.warmed_up += 1
             return ""

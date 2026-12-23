@@ -38,6 +38,7 @@ export const api = {
   send: (id, message) => call("POST", `/chats/${id}/messages`, message),
   sendFirst: (id, item) => call("POST", `/chats/${id}/queue/${item}/first`),
   unqueue: (id, item) => call("DELETE", `/chats/${id}/queue/${item}`),
+  suggest: (id) => call("POST", `/chats/${id}/suggest`),
   retry: (id) => call("POST", `/chats/${id}/retry`),
   stop: (id) => call("POST", `/chats/${id}/stop`),
   decide: (id, call_id, allow) => call("POST", `/chats/${id}/decide`, { id: call_id, allow }),

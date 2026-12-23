@@ -34,6 +34,12 @@ const remembered = {
   set: ({ auto, ...options }) => localStorage.setItem("options", JSON.stringify(options)),
 };
 
+const suggests = {
+  get: () => localStorage.getItem("suggest") !== "no",
+  set: (on) => localStorage.setItem("suggest", on ? "yes" : "no"),
+};
+const suggestions = new Map(); // Reply id → what you may write next.
+
 const follower = new Follower($("scroller"), $("thread"), {
   onChange: (following) => ($("to-bottom").hidden = following),
   onRest: (place) => chat && places.set(chat.id, place),
@@ -127,6 +133,7 @@ async function open(id, { found, again = false } = {}) {
     if (narrow.matches) showSidebar(false);
     composer.prompt.focus();
   }
+  offerNext();
   readAheadSoon();
   const ended = !live && watched && chat.messages.find((message) => message.id === watched);
   if (ended) afterReply(ended); // It was done before the page could follow it.
@@ -359,6 +366,20 @@ function afterReply(message) {
   refreshState();
   explainSlowness(message.meta.speed);
   offerSearchKey(message);
+  suggestNext(message);
+}
+
+/** Guess your next message while the model still has the chat in mind. */
+async function suggestNext({ id, meta }) {
+  if (meta.finish !== "stop" || !suggests.get() || !composer.empty) return;
+  const { text } = await api.suggest(chat.id).catch(() => ({ text: "" }));
+  suggestions.set(id, text);
+  offerNext();
+}
+
+/** It belongs to one reply, so it is still there when you come back to the chat. */
+function offerNext() {
+  if (!live) composer.suggest((suggests.get() && suggestions.get(chat?.messages.at(-1)?.id)) || "");
 }
 
 /** Once per model: it is the model that is too heavy for this Mac, and there is a way out. */
@@ -528,6 +549,10 @@ function openChatMenu() {
     item("Export…", () => saveFile(`${chat.title.replace(/[/:]/g, "-")}.md`, transcript())),
     chat.archived ? item("Move to chats", () => archive([chat.id], false)) : item("Archive", () => archive([chat.id])),
     item("Delete", () => remove([chat.id])),
+    item(suggests.get() ? "Stop suggesting messages" : "Suggest what to write next", () => {
+      suggests.set(!suggests.get());
+      offerNext();
+    }),
   ]);
 }
 

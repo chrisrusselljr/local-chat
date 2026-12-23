@@ -11,6 +11,7 @@ const EFFORT = {
   brief: ["Balanced", "Thinks for a second or two first"],
   deep: ["Deep", "Thinks for longer, for hard problems"],
 };
+const TOO_SOON = 400; // ms. A Return this soon was meant for something else.
 const drafts = {
   get: (id) => localStorage.getItem(`draft:${id}`) ?? "",
   set: (id, text) => text ? localStorage.setItem(`draft:${id}`, text) : localStorage.removeItem(`draft:${id}`),
@@ -23,6 +24,7 @@ export class Composer {
     this.uploading = 0;
     this.options = {};
     this.busy = false;
+    this.suggestion = ""; // What you may want to write next, shown in the empty box.
     this.prompt = $("prompt");
 
     dress($("attach"), "image");
@@ -38,7 +40,12 @@ export class Composer {
         const first = event.metaKey || event.ctrlKey;
         if (!this.empty) this.submit(first);
         else if (first) onHurry();
-        else if (!event.repeat) onAllow();
+        else if (event.repeat) return;
+        else if (!this.offer) onAllow();
+        else if (Date.now() - this.suggestedAt > TOO_SOON) this.submit();
+      } else if ((event.key === "Tab" || event.key === "ArrowRight") && !event.shiftKey && this.offer) {
+        event.preventDefault();
+        this.write(this.offer);
       } else if (event.key === "ArrowUp" && this.empty) {
         event.preventDefault();
         onEditLast();
@@ -80,12 +87,19 @@ export class Composer {
     return !this.prompt.value.trim() && !this.images.length;
   }
 
+  /** The suggestion, while it is what the box shows. Only then can a key send it. */
+  get offer() {
+    const shows = !this.prompt.value && !this.images.length && !this.replacing && !this.listening;
+    return shows ? this.suggestion : "";
+  }
+
   /** Switch to a chat: its draft, its options. */
   open(id, options) {
     this.id = id;
     this.replacing = null;
     this.images = [];
     this.prompt.value = drafts.get(id);
+    this.suggest("");
     this.setOptions(options);
     this.drawImages();
     this.changed();
@@ -103,11 +117,33 @@ export class Composer {
     chip("web", "globe", "Web", Boolean(options.web), "Search the web and GitHub. Only the searches leave this Mac.");
     const [effort, detail] = EFFORT[options.thinking ?? "off"];
     chip("effort", "gauge", effort, null, `Effort: ${detail.toLowerCase()}`);
+    this.drawHint();
   }
 
   setBusy(busy) {
     this.busy = busy;
+    if (busy) this.suggest("");
     this.drawSend();
+  }
+
+  /** Offer a next message, or none. Typing hides it, and an empty box shows it again. */
+  suggest(text) {
+    this.suggestion = text;
+    this.suggestedAt = Date.now();
+    this.drawHint();
+    this.drawSend();
+  }
+
+  listen(listening) {
+    this.listening = listening;
+    this.drawHint();
+  }
+
+  drawHint() {
+    this.prompt.placeholder = this.listening ? "Listening…" : this.offer || "Ask anything";
+    $("composer").classList.toggle("suggests", Boolean(this.offer));
+    $("keys").textContent = this.options.auto ? "⇥ use" : "↩ send  ⇥ edit";
+    this.fit();
   }
 
   async pickFolder() {
@@ -141,27 +177,38 @@ export class Composer {
   /** With `first`, it does not wait for the reply in progress. */
   submit(first = false) {
     if (this.busy && this.empty) return this.onStop();
-    if (this.empty || this.uploading) return;
+    if (this.uploading) return;
+    if (this.empty) {
+      if (!this.offer) return;
+      this.write(this.offer);
+      if (this.options.auto) return; // Nothing would ask you before it acts, so read it first.
+    }
     const message = { text: this.prompt.value.trim(), images: this.images.map(({ id }) => id) };
     if (this.replacing) message.replace = this.replacing;
     this.edit("");
+    this.suggest("");
     this.onSend(message, first);
   }
 
   changed() {
     drafts.set(this.id, this.prompt.value);
+    this.drawHint();
+    this.drawSend();
+  }
+
+  /** As tall as what is in it, suggestion included. */
+  fit() {
     const box = $("composer"); // Keeps its size while measuring, so the chat above stays put.
     box.style.minHeight = `${box.offsetHeight}px`;
     this.prompt.style.height = "auto";
     this.prompt.style.height = `${this.prompt.scrollHeight}px`;
     box.style.minHeight = "";
-    this.drawSend();
   }
 
   drawSend() {
     const send = $("send");
     const stops = this.busy && this.empty;
-    send.disabled = this.empty && !this.busy;
+    send.disabled = this.empty && !this.busy && !this.offer;
     send.title = stops ? "Stop (Esc)" : this.busy ? "Send after this reply (↩), or now (⌘↩)" : "Send (↩)";
     send.toggleAttribute("data-stops", stops);
     dress(send, stops ? "stop" : "arrowUp");
