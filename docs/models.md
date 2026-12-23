@@ -27,10 +27,11 @@ when you start typing. To remove a model, delete its folder in the models folder
 
 Behind a mirror? The app follows the `HF_ENDPOINT` setting, as Hugging Face's own tools do.
 
-## What uncensored means
+## Why the bigger ones seldom refuse
 
 Most models are trained to turn some questions down. The Qwen4 and Inkling models above are
-versions whose publishers removed that training, so they seldom do. Local Chat adds no filter
+versions whose publishers removed that training, which is what “Uncensored” in their names
+means. Local Chat adds no filter
 of its own.
 
 It does not make a model smarter. Tests of other models changed this way found
