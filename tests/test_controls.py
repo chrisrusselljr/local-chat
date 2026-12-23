@@ -525,9 +525,32 @@ class GettingAModelTest(Clicking):
 
 
 class InTheAppTest(PageTestCase):
-    """The Mac app does the copying itself, through its own bridge."""
+    """What the Mac app does itself, through its own bridge."""
 
     native = True
+
+    def test_a_newer_version_shows_until_checking_is_turned_off(self):
+        self.check(
+            """
+            const app = webkit.messageHandlers.app;
+            const post = app.postMessage;
+            let newer = "1.2";
+            app.postMessage = async (message) => {
+              await post(message);
+              return message.action === "newerVersion" ? newer : null;
+            };
+            const update = $("#update");
+            await until(() => sent.some(({ action }) => action === "newerVersion"), "it asks by itself");
+            equal(update.hidden, true);
+            await localChat.lookForUpdate();
+            equal([update.hidden, update.textContent], [false, "Local Chat 1.2 is available"]);
+            update.click();
+            equal(sent.at(-1).action, "checkForUpdates");
+            newer = null;
+            await localChat.lookForUpdate();
+            equal(update.hidden, true);
+        """
+        )
 
     def test_formatted_text_goes_through_the_app(self):
         self.model.steps = [say("Some **bold** words")]

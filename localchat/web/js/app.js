@@ -8,7 +8,7 @@ import { ask, isMenuOpen, openMenu, tell } from "./menu.js";
 import { AssistantMessage, imagesOf, textOf, userMessage } from "./messages.js";
 import { mark, unmark } from "./find.js";
 import { ModelPicker } from "./models.js";
-import { getAttention, saveFile } from "./native.js";
+import { checkForUpdates, getAttention, newerVersion, saveFile } from "./native.js";
 import { Follower, places } from "./scroll.js";
 import { Sidebar } from "./sidebar.js";
 
@@ -787,11 +787,22 @@ for (const [id, name, action] of [
 $("model").addEventListener("click", guard(openModelMenu));
 $("title").addEventListener("dblclick", () => chat && rename());
 
+/** A quiet line in the sidebar when there is a newer version. */
+async function lookForUpdate() {
+  const version = await newerVersion();
+  $("update").hidden = !version;
+  $("update").textContent = version ? `Local Chat ${version} is available` : "";
+}
+$("update").addEventListener("click", checkForUpdates);
+setInterval(lookForUpdate, 60 * 60 * 1000);
+lookForUpdate();
+
 /** What the Mac app's menus call. */
 window.localChat = {
   newChat: shortcuts["meta+n"],
   search: shortcuts["meta+k"],
   toggleSidebar,
+  lookForUpdate,
   addSearchKey: guard(addSearchKey),
   dictate: () => dictation.toggle(),
   heard: (words) => dictation.heard(words),

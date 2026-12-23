@@ -172,6 +172,12 @@ body:not(.no-sidebar) #show-sidebar {
   flex: 1;
 }
 
+#update {
+  align-self: flex-start;
+  margin: 4px 10px 0;
+  color: var(--accent);
+}
+
 #shelf {
   align-self: flex-start;
   margin: 4px 10px 10px;

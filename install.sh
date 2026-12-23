@@ -26,7 +26,12 @@ curl -fsSL --retry 3 -o "$work/Local-Chat.zip.sha256" "$from/Local-Chat.zip.sha2
 
 ditto -x -k "$work/Local-Chat.zip" "$work/new"
 codesign --verify --deep --strict "$work/new/Local Chat.app"
+[[ -d "$app" ]] && had=yes || had=
 rm -rf "$app"
 ditto "$work/new/Local Chat.app" "$app"
-echo "Installed in $folder. Choose Download in the window that opens, and start chatting."
+if [[ -n "$had" ]]; then
+  echo "Updated to $(defaults read "$app/Contents/Info" CFBundleShortVersionString). Your chats and models are still there."
+else
+  echo "Installed in $folder. Choose Download in the window that opens, and start chatting."
+fi
 [[ -n "${LOCAL_CHAT_FOLDER:-}" ]] || open "$app"
