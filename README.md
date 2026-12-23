@@ -63,7 +63,7 @@ still says no to some things. [Models](docs/models.md) has every choice.
   Docs and Notes, clean text in Messages, columns in a spreadsheet. A prompt it writes
   for another assistant copies in one piece, Markdown and code blocks included.
 - **Say it instead.** Dictate, and the model turns your ramble into a clear message for
-  you to check, question marks included. macOS does the listening, on this Mac.
+  you to check, question and exclamation marks included. macOS does the listening, on this Mac.
 - **It suggests what to ask next.** After a reply, a likely next message waits in the empty
   box. Return sends it, Tab lets you edit it, and typing replaces it. To turn this off, use
   the ••• menu at the top of a chat.
