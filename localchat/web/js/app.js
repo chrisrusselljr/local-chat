@@ -111,6 +111,7 @@ async function open(id, { found, again = false } = {}) {
   }
   if (turn !== opening) return;
   leaving = 0;
+  const watched = again && live ? chat.messages.at(-1).id : null;
   stopWatching();
   live = null;
   chat = next;
@@ -127,6 +128,8 @@ async function open(id, { found, again = false } = {}) {
     composer.prompt.focus();
   }
   readAheadSoon();
+  const ended = !live && watched && chat.messages.find((message) => message.id === watched);
+  if (ended) afterReply(ended); // It was done before the page could follow it.
 }
 
 function readAheadSoon() {
@@ -346,10 +349,14 @@ function finish({ message, next }) {
   live.finish(message);
   if (next) return carryOn(next);
   setLive(null);
-  getAttention();
   drawContext();
-  refreshState();
   handBack();
+  afterReply(message);
+}
+
+function afterReply(message) {
+  getAttention();
+  refreshState();
   explainSlowness(message.meta.speed);
   offerSearchKey(message);
 }

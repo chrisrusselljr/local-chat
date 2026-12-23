@@ -23,7 +23,7 @@ Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text)
 """
 
 
-def late(path: str, seconds: float, times: int = 1000):
+def late(path: str | tuple[str, ...], seconds: float, times: int = 1000):
     """The first `times` answers for `path` take a while."""
     answer, asked = Handler.do_GET, count()
 
@@ -389,7 +389,7 @@ class GettingAModelTest(Clicking):
             )
 
     def test_a_download_can_be_cancelled_and_a_problem_continued(self):
-        self.hub.delay = 0.05
+        self.hub.delay = 0.5
         self.check(
             """
             await until(() => $("#setup .primary"));
@@ -454,6 +454,19 @@ class GettingAModelTest(Clicking):
                 await until(() => $("#notice").textContent.includes("free key"));
             """
             )
+
+    def test_a_reply_that_ended_before_the_page_followed_it_still_counts(self):
+        self.model.missing = False
+        self.model.steps = [call(("web_search", {"query": "x"})), say("Found it.")]
+        chats = tuple(f"/api/chats/{digit}" for digit in "0123456789abcdef")
+        with patch("localchat.tools.web.bing", return_value="No results."):
+            with late(chats, 0.6):
+                self.check(
+                    """
+                    send("Search for x");
+                    await until(() => $("#notice").textContent.includes("free key"));
+                """
+                )
 
     def test_a_slow_model_is_explained_once(self):
         self.model.missing = False

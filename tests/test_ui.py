@@ -891,6 +891,9 @@ class InterfaceTest(PageTestCase):
         self.check(
             self.SLOWLY + 'row("A").click(); await showing("A"); await pause(900);'
         )
+        end = time.time() + 5
+        while not self.model.warmed_up and time.time() < end:
+            time.sleep(0.02)
         self.assertEqual(self.model.warmed_up, 1)
 
     def test_copy_stays_in_reach_in_a_long_block(self):
