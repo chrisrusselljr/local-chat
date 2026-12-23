@@ -23,6 +23,8 @@ class Hub:
         self.ranges: list[str | None] = []  # Asked for, one per download request.
         self.drop_after = 0  # Bytes sent before the connection is lost, once.
         self.delay = 0.0  # Seconds between pieces.
+        self.hold_at = 0  # Bytes sent before it waits for `go_on`.
+        self.go_on = threading.Event()
         self.wrong_checksum = False
         handler = type("HubHandler", (_Handler,), {"hub": self})
         server = Server(("127.0.0.1", 0), handler)
@@ -68,6 +70,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self.hub.drop_after = 0
                 self.close_connection = True
                 return
+            if self.hub.hold_at and at >= self.hub.hold_at:
+                self.hub.go_on.wait(20)
             try:
                 self.wfile.write(data[at : at + 1000])
             except OSError:
