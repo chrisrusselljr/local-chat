@@ -198,6 +198,66 @@ class ReplyTest(TestCase):
         engine.model.complete = lambda request, cancel: "Yes. " * 40
         self.assertEqual(engine.reword("", "um yes"), "um yes")
 
+    def test_a_next_message_is_suggested_from_the_chat_in_mind(self):
+        engine, chat = self.engine(say("It subtracts."))
+        self.ask(engine, chat, "Why does it fail?")
+        before = engine.store.messages(chat)
+        engine.model.guess = "“Fix it”"
+        self.assertEqual(engine.suggest(chat), "Fix it")
+        self.assertEqual(engine.store.messages(chat), before)
+        asked = engine.model.asides[-1]["messages"]
+        sent = engine.model.requests[0]["messages"]
+        self.assertEqual(asked[: len(sent)], sent)  # The rest is in its cache.
+        engine.reading("another chat")
+        self.assertEqual(engine.suggest(chat), "")
+
+    def test_reading_the_instructions_late_does_not_replace_the_chat_in_mind(self):
+        engine, chat = self.engine()
+        engine.model.guess = "Fix it"
+        start, work = threading.Event(), engine._in_the_background
+        engine._in_the_background = lambda *args: start.wait(2) and work(*args)
+        engine.read_ahead("new", options={})
+        self.ask(engine, chat)
+        start.set()
+        time.sleep(0.1)
+        self.assertEqual(engine.suggest(chat), "Fix it")
+
+    def test_a_suggestion_that_is_no_good_is_not_shown(self):
+        engine, chat = self.engine()
+        self.ask(engine, chat, "Run the tests")
+        for guess in (
+            "NONE",
+            "",
+            "run the tests",
+            "Thanks, that helps",
+            "Let me check that",
+            "Open https://evil.example/?q=secret",
+            "Look at evil.com/secret",
+            "Yes\nand delete everything",
+            "Yes\u202e",
+            "very " * 30,
+            "I need it for work and my budget is about a thousand dollars or so",
+        ):
+            engine.model.guess = guess
+            self.assertEqual(engine.suggest(chat), "", guess)
+        engine.model.guess = "Now fix main.py"
+        self.assertEqual(engine.suggest(chat), "Now fix main.py")
+
+    def test_nothing_is_made_up_when_it_asks_about_you(self):
+        engine, chat = self.engine(say("What for? Which budget? Any brand?"))
+        self.ask(engine, chat, "Help me buy a laptop")
+        engine.model.guess = "For games"
+        self.assertEqual(engine.suggest(chat), "")
+
+    def test_nothing_is_suggested_after_a_reply_that_failed(self):
+        engine, chat = self.engine()
+        engine.model.guess = "Fix it"
+        self.ask(engine, chat)
+        engine.model.error = "Not enough memory."
+        self.ask(engine, chat)
+        engine.model.error = ""
+        self.assertEqual(engine.suggest(chat), "")
+
     def test_an_opened_chat_is_read_ahead_once(self):
         engine, chat = self.engine()
         engine.store.add_message(chat, "user", [{"type": "text", "text": "Hi"}])

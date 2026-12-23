@@ -24,6 +24,7 @@ else to install. If Homebrew has a newer llama.cpp, that one is used. Each part 
 | `localchat/speed.py` | How fast a model will be on this Mac |
 | `localchat/store.py` | Chats in one SQLite file |
 | `localchat/dictation.py` | Rewords dictated speech into a clear message |
+| `localchat/suggest.py` | Guesses your next message |
 | `localchat/tools/` | Files, commands, web, GitHub, checklist |
 | `localchat/mcp.py` | Lets Claude ask the local model |
 | `localchat/web/` | The interface |
@@ -54,8 +55,8 @@ prompt to stay identical. That shapes the whole of `history.py`:
   shorter chat is loaded in advance. A new message always interrupts it.
 - An opened chat is read ahead, so the first message after a restart does not wait for it. For
   a new chat the model reads the instructions, which takes 5 seconds off the first answer.
-- Side questions, such as the summary or rewording what you dictated, are also asked at
-  the end of the cached chat.
+- Side questions, such as the summary, rewording what you dictated or guessing your next
+  message, are also asked at the end of the cached chat.
 
 **The queue belongs to the chat, not the page.** Messages sent during a reply are stored
 with the chat, and the server starts the next one itself. They survive a refresh and are
@@ -71,6 +72,11 @@ strictly, that ends the block early. `fence.js` lets blocks of prose hold blocks
 
 **Small models need guard rails, not more prompting.** Repeating an identical look-up is
 refused, thinking has a token limit, and a reply stops after 50 steps.
+
+**A suggestion is not trusted either.** Return sends it as your own words, and a web page in
+the chat could have steered it. So it never contains a link, because links you wrote open
+without asking. In a chat that does not ask before it acts, Return only fills it in. When a
+reply asks several questions about you there is no suggestion: models make the answers up.
 
 **Tools say what they will do before they do it.** Each call becomes an `Action` with a
 title, a detail such as a diff, and a function. Anything that changes the Mac waits for a

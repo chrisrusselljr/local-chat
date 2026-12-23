@@ -213,6 +213,9 @@ class App:
             raise BadRequest("There is nothing to reword.")
         return {"text": self.engine.reword(str(request.body.get("chat", "")), words)}
 
+    def suggest(self, request, chat_id) -> dict:
+        return {"text": self.engine.suggest(chat_id)}
+
     def retry(self, request, chat_id) -> dict:
         if not self.store.messages(chat_id):
             raise BadRequest("There is nothing to retry.")
@@ -272,6 +275,7 @@ ROUTES = [
     ("POST", r"/api/chats/(\w[\w-]*)/messages", App.send),
     ("POST", r"/api/chats/(\w[\w-]*)/queue/(\w+)/first", App.send_first),
     ("DELETE", r"/api/chats/(\w[\w-]*)/queue/(\w+)", App.unqueue),
+    ("POST", r"/api/chats/(\w[\w-]*)/suggest", App.suggest),
     ("POST", r"/api/chats/(\w[\w-]*)/retry", App.retry),
     ("POST", r"/api/chats/(\w[\w-]*)/stop", App.stop),
     ("POST", r"/api/chats/(\w[\w-]*)/decide", App.decide),

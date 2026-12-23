@@ -8,6 +8,7 @@ import { api } from "./api.js";
 import { $, dress } from "./dom.js";
 import { openMenu } from "./menu.js";
 import { dictation } from "./native.js";
+import { markQuestions } from "./question.js";
 
 const rewords = {
   get: () => localStorage.getItem("reword") !== "no",
@@ -78,11 +79,12 @@ export class Dictation {
   heard({ session, text, done, problem }) {
     if (!this.listening || session !== this.session) return;
     if (this.edited) return this.cancel();
-    if (text) this.fill(text);
+    const words = done ? markQuestions(text) : text;
+    if (words) this.fill(words);
     if (!done) return;
     this.show("off");
     if (problem) return this.warn(problem);
-    if (text && rewords.get()) this.reword(text);
+    if (words && rewords.get()) this.reword(words);
   }
 
   async reword(words) {
@@ -107,6 +109,6 @@ export class Dictation {
     $("composer").dataset.dictation = state;
     $("mic").setAttribute("aria-pressed", String(this.listening));
     $("mic").title = this.listening ? "Stop dictating (⌘D)" : "Dictate (⌘D). Right-click for options";
-    $("prompt").placeholder = this.listening ? "Listening…" : "Ask anything";
+    this.composer.listen(this.listening);
   }
 }

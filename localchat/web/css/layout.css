@@ -404,6 +404,7 @@ main {
 }
 
 #composer {
+  position: relative;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--raised);
@@ -417,6 +418,25 @@ main {
 #composer.dropping {
   border-color: var(--accent);
   background: var(--bubble);
+}
+
+#keys {
+  display: none;
+}
+
+#composer.suggests #prompt:placeholder-shown {
+  padding-right: 8.5rem;
+}
+
+#composer.suggests #prompt:placeholder-shown + #keys {
+  display: block;
+  position: absolute;
+  top: 15px;
+  right: 16px;
+  color: var(--faint);
+  font-size: 12px;
+  white-space: pre;
+  pointer-events: none;
 }
 
 #prompt {

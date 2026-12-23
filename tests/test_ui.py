@@ -674,6 +674,191 @@ class InterfaceTest(PageTestCase):
         """
         )
 
+    def test_dictated_questions_get_a_question_mark(self):
+        self.check(
+            """
+            const { markQuestions } = await import("/js/question.js");
+            const lines = (text) => text.trim().split("\\n").map((line) => line.trim());
+            const missed = lines(`
+            Can you just improve the dictation of local chat
+            How do I do that.
+            So like what is the best way to do this
+            What about the tests.
+            Is it done
+            Does this work on my Mac.
+            Do you have any ideas
+            What time is it in Tokyo
+            How many files are there in this folder
+            How long does it take to build.
+            Which model should I use for coding
+            It's broken so how do I fix it
+            The build fails can you look at it
+            That's the right file, isn't it.
+            You can do that, right
+            Why is it so slow
+            What's the difference between a list and a tuple
+            What if I use a dictionary instead
+            Okay so are we good
+            Um could you explain main.py.
+            Where did you put the file
+            Who wrote this
+            Should I use version 3.5 or 4
+            What did you change
+            Are there any other options
+            How come it fails
+            What kind of model is this
+            What should I do next
+            Hey what happened to my chat
+            Have you tested it
+            I ran the tests and they pass so what do we do next
+            Would it be faster in Rust
+            Whose turn is it
+            Why does it say that
+            How big is it
+            What are people saying about it
+            `).filter((line) => !markQuestions(line).endsWith("?"));
+            equal(missed, []);
+            const wrong = lines(`
+            Do it again.
+            Do the same for the other file
+            Have the model write a test
+            What I want is a list of files.
+            When I click it nothing happens
+            Which is fine by me
+            How it works is a mystery to me
+            Fix the bug in main.py and run the tests
+            I don't know what to do
+            I was wondering if you could help
+            Tell me how to install it
+            As fast as you can please
+            Do this first and then stop
+            That is not right
+            Turn right
+            Show me everything you can do
+            Make it so that when you click it opens
+            What a great idea
+            I know what it is
+            Explain why the sky is blue
+            Let me know when you are done
+            Whatever you think is best
+            The thing you will need is a key
+            Don't change the tests
+            Do that and don't stop
+            Write a poem about the sea
+            I like how it is now
+            Tell me what you would do
+            How I did it was simple
+            Can openers are useful
+            `).filter((line) => markQuestions(line) !== line);
+            equal(wrong, []);
+            equal(markQuestions("I opened main.py. How do I run it. It uses 3.12."), "I opened main.py. How do I run it? It uses 3.12.");
+            equal(markQuestions("Is this ok? Yes. Wait! What next"), "Is this ok? Yes. Wait! What next?");
+        """
+        )
+
+    def test_a_question_mark_is_added_to_your_own_words(self):
+        self.check(
+            self.DICTATE
+            + """
+            localStorage.setItem("reword", "no");
+            dictate();
+            hear("the build fails can you look at it");
+            equal($("#prompt").value, "the build fails can you look at it");
+            hear("the build fails can you look at it", true);
+            equal([$("#prompt").value, state()], ["the build fails can you look at it?", "off"]);
+        """
+        )
+
+    SUGGEST = """
+            const key = (key, options = {}) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }));
+            const offered = () => $("#composer.suggests") && $("#prompt").placeholder;
+            const asked = () => all(".message .bubble").map((bubble) => bubble.textContent);
+    """
+
+    def test_return_sends_the_suggested_message(self):
+        self.model.guess = "Fix it"
+        self.check(
+            self.SUGGEST
+            + """
+            send("Why does it fail?");
+            await until(() => offered() === "Fix it");
+            key("Enter"); // Meant for something else: it only just appeared.
+            key("Enter", { repeat: true });
+            equal(asked(), ["Why does it fail?"]);
+            type("No");
+            type("");
+            await pause(450);
+            key("Enter");
+            equal(offered(), null);
+            await until(() => asked()[1] === "Fix it");
+            await settled();
+        """
+        )
+
+    def test_a_suggestion_can_be_edited_ignored_and_turned_off(self):
+        self.model.guess = "Fix it"
+        self.titled("Other")
+        self.check(
+            self.SUGGEST
+            + """
+            send("Why?");
+            await until(() => offered() === "Fix it");
+            await until(() => $(".chat-row.selected a")?.title === "A short title");
+            key("Tab");
+            equal($("#prompt").value, "Fix it");
+            type("");
+            (await until(() => $('.chat-row a[title="Other"]'))).click();
+            await until(() => $("#title").textContent === "Other");
+            equal(offered(), null);
+            (await until(() => $('.chat-row a[title="A short title"]'))).click();
+            await until(() => offered() === "Fix it", "it is still there");
+            $("#chat-menu").click();
+            await press("Stop suggesting messages");
+            equal([offered(), $("#prompt").placeholder], [null, "Ask anything"]);
+            send("Again");
+            await until(() => all(".assistant").length === 2);
+            await settled();
+            await pause(150);
+            equal(offered(), null);
+        """
+        )
+
+    def test_the_box_grows_for_a_long_suggestion(self):
+        self.model.guess = (
+            "Refactor authentication middleware, integration tests, configuration "
+            "validation and documentation"
+        )
+        self.check(
+            self.SUGGEST
+            + """
+            const cut = () => $("#prompt").scrollHeight - $("#prompt").clientHeight;
+            const usual = $("#prompt").clientHeight;
+            send("What is left?");
+            await until(offered);
+            equal([cut(), $("#prompt").clientHeight > usual], [0, true]);
+            send("Something else");
+            equal($("#prompt").clientHeight, usual);
+        """
+        )
+
+    def test_without_asking_first_a_suggestion_is_only_filled_in(self):
+        self.model.guess = "Delete the old files"
+        chat = self.store.create_chat({"folder": str(self.folder), "auto": True})["id"]
+        self.store.update_chat(chat, title="Works alone")
+        self.check(
+            self.SUGGEST
+            + """
+            (await until(() => $('.chat-row a[title="Works alone"]'))).click();
+            await until(() => $("#title").textContent === "Works alone");
+            send("What is old here?");
+            await until(offered);
+            await pause(450);
+            key("Enter");
+            await pause(100);
+            equal([$("#prompt").value, asked().length], ["Delete the old files", 1]);
+        """
+        )
+
     DICTATE = """
             let session;
             const dictate = () => (session = localChat.dictate());
