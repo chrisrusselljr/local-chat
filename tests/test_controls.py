@@ -238,7 +238,7 @@ class ControlsTest(Clicking):
             equal(hidden(), true);
             $("#show-sidebar").click();
             equal(hidden(), false);
-            $(".chat-row a").click();
+            await tap(".chat-row a");
             await until(() => $("#title").textContent === "A short title");
             key("a", { ...command, ctrlKey: true });
             await until(() => !$(".chat-row"), "archived");
