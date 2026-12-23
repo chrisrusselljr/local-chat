@@ -1,9 +1,11 @@
 """Clicks through every control: chips, menus, dialogs, buttons and shortcuts."""
 
 import time
+from itertools import count
 from unittest.mock import patch
 
 from localchat import config
+from localchat.server import Handler
 
 from .support import call, say, slowly
 from .hub import Hub
@@ -19,6 +21,18 @@ const command = { metaKey: true };
 let copied;
 Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => (copied = text) } });
 """
+
+
+def late(path: str, seconds: float, times: int = 1000):
+    """The first `times` answers for `path` take a while."""
+    answer, asked = Handler.do_GET, count()
+
+    def do_GET(handler):
+        if handler.path.startswith(path) and next(asked) < times:
+            time.sleep(seconds)
+        answer(handler)
+
+    return patch.object(Handler, "do_GET", do_GET)
 
 
 class Clicking(PageTestCase):
@@ -315,6 +329,21 @@ class ControlsTest(Clicking):
         """
         )
 
+    def test_return_opens_what_you_searched_for_before_the_list_shows_it(self):
+        for title in ("Zebra", "Newest"):
+            self.store.update_chat(self.store.create_chat()["id"], title=title)
+        with late("/api/chats?", 0.3):
+            self.check(
+                """
+                await until(() => all(".chat-row").length === 2);
+                $("#search").focus();
+                $("#search").value = "Zebra";
+                $("#search").dispatchEvent(new Event("input"));
+                key("Enter");
+                await until(() => $("#title").textContent === "Zebra");
+            """
+            )
+
 
 class GettingAModelTest(Clicking):
     """What someone sees the first time."""
@@ -344,6 +373,20 @@ class GettingAModelTest(Clicking):
             equal([document.activeElement.id, $("#toast").hidden], ["prompt", true]);
         """
         )
+
+    def test_a_late_list_does_not_replace_a_download_in_progress(self):
+        self.hub.delay = 1
+        with late("/api/models/suggested", 4, times=1):  # The app looks every 3 s.
+            self.check(
+                """
+                const { models } = await (await fetch("/api/models/suggested")).json();
+                const { link } = models.find((model) => model.best);
+                await fetch("/api/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ link, label: "" }) });
+                await until(() => $("#setup progress"));
+                await pause(2000);
+                equal(Boolean($("#setup progress")), true, "still shown");
+            """
+            )
 
     def test_a_download_can_be_cancelled_and_a_problem_continued(self):
         self.hub.delay = 0.05
