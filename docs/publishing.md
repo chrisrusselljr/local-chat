@@ -8,13 +8,16 @@ Set the version in `macos/Info.plist`, then push a tag such as `v1.1`. GitHub ru
 tests, builds the app, and drafts a release with `Local-Chat.zip` and its checksum. Check
 the draft and publish it. The README's download link and `install.sh` then serve it.
 
+A published version is final: GitHub does not let its tag or files change. To fix one,
+release the next.
+
 ## Rules for `main`
 
 Every change goes through a pull request, the owner's too, and `main` cannot be deleted or
 rewritten. Both checks have to pass, and a pull request from someone else needs an
 approval. GitHub does not let you approve your own, so the owner can merge without one.
-These rules need a public repository.
-Set them once:
+Each becomes one commit on `main`, and its branch is deleted. These rules need a public
+repository. Set them once:
 
 ```bash
 gh api --method POST repos/chrisrusselljr/local-chat/rulesets --input .github/main-rules.json
