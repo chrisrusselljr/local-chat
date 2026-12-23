@@ -27,15 +27,19 @@ when you start typing. To remove a model, delete its folder in the models folder
 
 Behind a mirror? The app follows the `HF_ENDPOINT` setting, as Hugging Face's own tools do.
 
-## Security testing
+## What uncensored means
 
-Most models are trained to decline questions about exploits, even from someone testing
-their own system. The Qwen4 and Inkling models above are versions whose publishers removed
-that training, so they answer. Use them on systems you own or are authorised to test, and
-check what they say: an answer can still be wrong.
+Most models are trained to turn some questions down. The Qwen4 and Inkling models above are
+versions whose publishers removed that training, so they seldom do. Local Chat adds no filter
+of its own.
+
+It does not make a model smarter. Tests of other models changed this way found
+[anything from no loss to a clear one](https://arxiv.org/abs/2512.13655), depending on the
+method and the subject. An answer can still be wrong, however sure it sounds. For security
+testing, stay with systems you own or are authorised to test.
 
 Prefer an original? [Qwen4 35B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) works
-the same way: paste its link.
+the same way: paste its link. Qwen3.5 4B in the list is an original too.
 
 ## Effort
 

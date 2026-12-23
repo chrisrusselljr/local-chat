@@ -1,9 +1,9 @@
 # Local Chat
 
-**A private local LLM for security testing and engineering work, on your own Mac.** It works
-next to Claude and other top models: they do the heavy lifting, and Local Chat takes the
-legitimate security work they decline and the code you want to keep to yourself. Your chats
-stay on your Mac. It is free, needs no account, and works offline.
+**A private, uncensored AI chat app that runs on your own Mac.** Ask what you want to ask.
+There is no subscription, no account and no filter added by the app, and your chats are not
+kept on someone else's server, tracked or used for training. It works offline, on its own or
+next to Claude.
 
 **[Download for Mac](https://github.com/chrisrusselljr/local-chat/releases/latest/download/Local-Chat.zip)**
 (30 MB) · then click **Download** next to the model, and chat. [Steps](#install)
@@ -34,20 +34,30 @@ lists apps that do. Whether it will be *fast* depends on the chip:
 |---|---|
 | ![A finished coding task with its checklist and steps, in dark mode](docs/images/task.png) | ![A short email in a block with its own Copy button, in light mode](docs/images/chat.png) |
 
-## What it is for
+## Why run your own?
 
-- **Security testing** of systems you own or are authorised to test. Hosted models often
-  decline these questions, even when the work is legitimate.
-- **Working with a larger model.** Claude can hand it work through
-  [MCP](docs/use-from-claude.md), and it writes prompts you can paste into any other.
-- **Writing you will paste somewhere else:** emails, notes and messages.
-- **Anything private.** Ask about text, screenshots and files you would rather not upload.
-  Nobody collects your chats.
-- **Small coding jobs** in a folder on your Mac, where you approve each change.
-- **Finding what already exists** on GitHub and the web before you build it.
+- **It answers.** Hosted models turn down a lot of questions, [harmless ones
+  included](https://arxiv.org/abs/2405.20947). The main models suggested here are
+  *uncensored*: their publishers removed the training that makes them say no.
+- **It is free.** No subscription, no limits, no price per message. You pay with disk space
+  and battery.
+- **Nobody keeps your chats.** Big AI companies [train on what people
+  type](https://hai.stanford.edu/news/be-careful-what-you-tell-your-ai-chatbot) unless they
+  opt out, where they can. Here your chats stay on your Mac.
+- **It is yours.** It works on a plane, and nobody can change it, limit it or take it away.
 
-A model that fits on a laptop is less capable than the largest hosted ones, and it can be
-wrong. Check facts that matter, and read a command before you approve it.
+People run models like these for blunt answers, fiction that is not toned down, health,
+legal or personal questions they would rather not upload, private code, and **security
+testing**, which is why I made it. It also works [next to Claude](docs/use-from-claude.md),
+which can hand it work.
+
+**Uncensored does not mean right.** A model that fits on a laptop is less capable than the
+largest hosted ones, and it can be confidently wrong. Check what matters, and read a command
+before you approve it. What you do with an answer is up to you, and so is staying within the
+law.
+
+Macs with 8 GB, and most without a Pro or Max chip, are offered a small regular model, which
+still says no to some things. [Models](docs/models.md) has every choice.
 
 ## Features
 
@@ -188,7 +198,7 @@ These are good too, and some do more. Checked on their own pages in December 202
 
 | App | Download, needs | First model | Better when |
 |---|---|---|---|
-| **Local Chat** | 30 MB, Apple chip, macOS 13 | Suited to security testing, matched to your Mac | You want that ready-made, in a simple app |
+| **Local Chat** | 30 MB, Apple chip, macOS 13 | Uncensored if your Mac can run it well, chosen for you | You want that ready-made, in a simple app |
 | [LM Studio](https://lmstudio.ai) | 702 MB, Apple chip, macOS 14 | You choose | You want many settings, or Windows and Linux. Closed source |
 | [Ollama](https://ollama.com) | 239 MB, macOS 14 | Regular or in the cloud | You have an **Intel Mac**, or connect other apps |
 | [Jan](https://jan.ai) | 116 MB, Apple chip, macOS 13.6 | Chosen for you | You want cloud models too, or Windows and Linux |
@@ -211,8 +221,8 @@ window is a small Swift program.
 ## Who made it
 
 Local Chat is by [Chris Russell Jr.](https://www.chrisrusselljr.com), a software engineer
-who builds AI agents. The story behind it is in
-[Why I Run a Local LLM Next to Claude](https://www.chrisrusselljr.com/blog/local-llm-next-to-claude/).
+who builds AI agents. [The story behind it](https://www.chrisrusselljr.com/blog/local-llm-next-to-claude/)
+is on the blog.
 
 For what comes next, follow on [GitHub](https://github.com/chrisrusselljr),
 [LinkedIn](https://www.linkedin.com/in/chrisrusselljr/) or
@@ -223,4 +233,4 @@ For what comes next, follow on [GitHub](https://github.com/chrisrusselljr),
 
 [MIT](LICENSE). It includes [other open source projects](docs/third-party.md). Models are
 not included, and each has its own licence. What a model writes, and what you do with it,
-is up to you: the recommended models seldom decline a question, and they can be wrong.
+is up to you: the uncensored ones seldom decline a question, and they can be wrong.
