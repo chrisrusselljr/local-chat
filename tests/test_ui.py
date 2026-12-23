@@ -24,12 +24,18 @@ HELPERS = """
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const until = async (check, what = check) => {
+  let problem = "";
   for (const end = Date.now() + 5000; Date.now() < end; ) {
-    const value = check();
-    if (value) return value;
+    try {
+      const value = check();
+      if (value) return value;
+      problem = "";
+    } catch (error) {
+      problem = ` (${error.message})`; // What it looks at may not be there yet.
+    }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  throw new Error("Never happened: " + what);
+  throw new Error("Never happened: " + what + problem);
 };
 const button = (label) => all("button").findLast((b) => b.textContent.trim() === label);
 const press = async (label) => (await until(() => button(label), label)).click();
@@ -194,6 +200,14 @@ class InterfaceTest(PageTestCase):
             const second = [...list.childNodes].indexOf(list.children[1]);
             equal(copy(list, second, list.childNodes.length), "4. b\\n5. c");
             equal(copy(list.children[1].firstChild, 0, 1), "b");
+        """
+        )
+
+    def test_waiting_for_something_that_is_not_there_yet(self):
+        self.check(
+            """
+            setTimeout(() => document.body.append(Object.assign(document.createElement("i"), { id: "later", title: "Here" })), 200);
+            await until(() => $("#later").title === "Here");
         """
         )
 
