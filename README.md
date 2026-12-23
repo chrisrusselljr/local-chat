@@ -225,7 +225,7 @@ window is a small Swift program.
 ## Who made it
 
 Local Chat is by [Chris Russell Jr.](https://www.chrisrusselljr.com), a software engineer
-who builds AI agents. [The story behind it](https://www.chrisrusselljr.com/blog/local-llm-next-to-claude/)
+who builds AI agents. [The story behind it](https://www.chrisrusselljr.com/blog/why-i-run-my-own-ai-on-my-mac/)
 is on the blog.
 
 For what comes next, follow on [GitHub](https://github.com/chrisrusselljr),

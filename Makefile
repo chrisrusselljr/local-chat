@@ -1,4 +1,4 @@
-.PHONY: dev test build install package
+.PHONY: dev test build install package release
 
 dev: ## Run from source in a browser, with separate data
 	LOCAL_CHAT_HOME="$${LOCAL_CHAT_HOME:-$$HOME/.local-chat-dev}" python3 -B -m localchat --port 8091
@@ -17,3 +17,6 @@ install: ## Build, then install in /Applications
 
 package: ## Build the zip people download
 	macos/build.sh --zip
+
+release: ## Test, build and publish the version in Info.plist: make release NOTES=notes.md
+	macos/release.sh "$(NOTES)"

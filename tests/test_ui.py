@@ -38,6 +38,8 @@ const until = async (check, what = check) => {
   throw new Error("Never happened: " + what + problem);
 };
 const button = (label) => all("button").findLast((b) => b.textContent.trim() === label);
+/** Click it once it is there: the list of chats loads apart from the conversation. */
+const tap = async (selector) => (await until(() => $(selector), selector)).click();
 const press = async (label) => (await until(() => button(label), label)).click();
 const type = (text) => {
   $("#prompt").value = text;
@@ -458,20 +460,20 @@ class InterfaceTest(PageTestCase):
             """
             send("Hi");
             await settled();
-            $(".chat-row [title^=Delete]").click();
+            await tap(".chat-row [title^=Delete]");
             await until(() => !$(".chat-row"));
             const above = $("#toast").getBoundingClientRect().bottom <= $("#composer").getBoundingClientRect().top;
             equal(above, true); // Or it hides the buttons.
             await press("Undo");
             await until(() => $(".prose")?.textContent.trim() === "Keep me");
-            $(".chat-row [title^=Delete]").click();
+            await tap(".chat-row [title^=Delete]");
             await until(() => !$(".chat-row"));
             $("#shelf").click();
             await until(() => $("#chats h2")?.textContent.startsWith("Deleted"));
-            $(".chat-row [title^=Delete]").click();
+            await tap(".chat-row [title^=Delete]");
             await press("Close");
             equal(all(".chat-row").length, 1);
-            $(".chat-row [title^=Delete]").click();
+            await tap(".chat-row [title^=Delete]");
             await press("Delete now");
             await until(() => !$(".chat-row"));
         """
@@ -508,7 +510,7 @@ class InterfaceTest(PageTestCase):
             await until(() => $("#chats h2")?.textContent === "Archived");
             row("C").click();
             await until(() => $("#title").textContent === "C");
-            $(".chat-row [title^=Move]").click();
+            await tap(".chat-row [title^=Move]");
             await until(() => !$(".chat-row"));
             $("#shelf").click();
             await until(() => names() === "EDCBA");
@@ -1049,7 +1051,7 @@ class InterfaceTest(PageTestCase):
             $("#search").value = "heron";
             $("#search").dispatchEvent(new Event("input"));
             await until(() => $(".snippet") || $(".chat-row small"));
-            $(".chat-row a").click();
+            await tap(".chat-row a");
             await until(() => $(".bubble"));
             await new Promise((done) => setTimeout(done, 150));
             const { top } = [...CSS.highlights.get("found")][0].getBoundingClientRect();
@@ -1127,7 +1129,7 @@ class InterfaceTest(PageTestCase):
             $("#search").value = "heron";
             $("#search").dispatchEvent(new Event("input"));
             await until(() => all(".chat-row").length === 1);
-            $(".chat-row a").click();
+            await tap(".chat-row a");
             const word = await until(() => $(".prose strong"));
             await pause(200);
             const { top: y, bottom } = word.getBoundingClientRect(), view = scroller.getBoundingClientRect();
