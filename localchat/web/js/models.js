@@ -36,6 +36,7 @@ export class ModelPicker {
 
   async drawChoice() {
     const { models } = await api.suggestedModels();
+    if (this.drawn !== "choose") return; // A download has started meanwhile.
     const best = models.find((model) => model.best);
     const link = el("input", { placeholder: "Hugging Face link", "aria-label": "Hugging Face link", autocomplete: "off", spellcheck: "false" });
     const sizes = el("div", { class: "sizes" });

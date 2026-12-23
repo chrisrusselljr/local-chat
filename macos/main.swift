@@ -200,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let bar = NSMenu()
         bar.addItem(menu("Local Chat", [
             item("About Local Chat", #selector(showAbout)),
+            item("Check for Updates…", #selector(checkForUpdates)),
             .separator(),
             item("Web Search Key…", #selector(addSearchKey)),
             item("Open Source Licences", #selector(showLicences)),
@@ -243,6 +244,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         bar.addItem(windowMenu)
         NSApp.windowsMenu = windowMenu.submenu
+        let helpMenu = menu("Help", [
+            item("Local Chat Help", #selector(showHelp), "?"),
+            item("Report a Problem…", #selector(reportProblem)),
+        ])
+        bar.addItem(helpMenu)
+        NSApp.helpMenu = helpMenu.submenu
         return bar
     }
 
@@ -268,6 +275,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             credits.append(NSAttributedString(string: name, attributes: text.merging([.link: URL(string: address)!]) { $1 }))
         }
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+    /// Asks GitHub only when you choose this: the app never looks by itself.
+    @objc private func checkForUpdates() {
+        Task { @MainActor in
+            let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
+            let alert = NSAlert()
+            alert.messageText = "Could not check for updates"
+            alert.informativeText = "GitHub did not answer. Try again later, or look at the download page."
+            var offer = true
+            let address = URL(string: "https://api.github.com/repos/chrisrusselljr/local-chat/releases/latest")!
+            if let (data, _) = try? await URLSession.shared.data(from: address),
+                let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let tag = release["tag_name"] as? String
+            {
+                let latest = tag.trimmingCharacters(in: ["v"])
+                offer = latest.compare(current, options: .numeric) == .orderedDescending
+                alert.messageText = offer ? "Local Chat \(latest) is available" : "Local Chat is up to date"
+                alert.informativeText = offer
+                    ? "You have \(current). Download the new one, quit Local Chat, and replace it in Applications. Your chats and models stay."
+                    : "You have \(current), the latest version."
+            }
+            if offer { alert.addButton(withTitle: "Open Download Page") }
+            alert.addButton(withTitle: offer ? "Later" : "OK")
+            if alert.runModal() == .alertFirstButtonReturn, offer { openProject("/releases/latest") }
+        }
+    }
+    @objc private func showHelp() { openProject("#first-steps") }
+    @objc private func reportProblem() { openProject("/issues/new/choose") }
+    private func openProject(_ page: String) {
+        NSWorkspace.shared.open(URL(string: "https://github.com/chrisrusselljr/local-chat" + page)!)
     }
     @objc private func showLicences() {
         NSWorkspace.shared.open(Bundle.main.resourceURL!.appendingPathComponent("Licences"))

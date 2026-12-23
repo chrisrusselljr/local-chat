@@ -20,6 +20,7 @@ export class Composer {
   constructor({ onSend, onHurry, onAllow, onFinishDictation, onStop, onOptions, onError, onEditLast }) {
     Object.assign(this, { onSend, onStop, onOptions, onError });
     this.images = [];
+    this.uploading = 0;
     this.options = {};
     this.busy = false;
     this.prompt = $("prompt");
@@ -171,18 +172,20 @@ export class Composer {
   async addFiles(files) {
     const images = [...files].filter((file) => file.type.startsWith("image/"));
     if (images.length < files.length) this.onError("Only images can be attached. Paste text, or choose a folder.");
-    this.uploading = true;
+    const chat = this.id;
+    this.uploading += 1;
     for (const file of images) {
       try {
         const image = await prepareImage(file);
         const { id } = await api.upload(image.type, image.data);
+        if (this.id !== chat) break; // You went to another chat, where it does not belong.
         this.images.push({ id, url: `/images/${id}` });
         this.drawImages();
       } catch (error) {
         this.onError(error.message);
       }
     }
-    this.uploading = false;
+    this.uploading -= 1;
     this.changed();
     this.prompt.focus();
   }

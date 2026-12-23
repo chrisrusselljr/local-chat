@@ -105,6 +105,7 @@ finds its instructions in [AGENTS.md](AGENTS.md).
 
 Later, if you want them:
 
+- **A newer version.** Choose **Local Chat › Check for Updates…**. Your chats and models stay.
 - **Another model.** Click the model's name in the message box, then **Add a model…**. You
   can paste the link of any GGUF model on Hugging Face. See [Models](docs/models.md).
 - **GitHub search.** `brew install gh`, then `gh auth login`.
@@ -165,7 +166,8 @@ rest is calculated, so [your results](docs/performance.md#measure-your-mac) are 
 Chats, images and backups of edited files stay in `~/Library/Application Support/Local
 Chat`, readable only by your account. The app listens only on your Mac and refuses
 requests from websites. Only searches and the pages it opens leave the Mac, and you can
-switch **Web** off. Commands you approve run as you, without a sandbox.
+switch **Web** off. It looks for a new version only when you choose **Check for
+Updates…**. Commands you approve run as you, without a sandbox.
 
 ## Troubleshooting
 
