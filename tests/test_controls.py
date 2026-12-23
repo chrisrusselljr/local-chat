@@ -308,6 +308,17 @@ class ControlsTest(Clicking):
         """
         )
 
+    def test_the_title_leaves_room_for_the_window_buttons(self):
+        self.check(
+            """
+            document.documentElement.classList.add("native");
+            const start = () => $("#title").getBoundingClientRect().left;
+            if (!document.body.classList.contains("no-sidebar")) $("#hide-sidebar").click();
+            await until(() => document.body.classList.contains("no-sidebar"));
+            equal([start() >= 84, $("#show-sidebar").getBoundingClientRect().left >= 84], [true, true]);
+        """
+        )
+
     def test_searching_and_picking_with_the_keyboard(self):
         for title in ("Zebra", "Newest"):
             self.store.update_chat(self.store.create_chat()["id"], title=title)

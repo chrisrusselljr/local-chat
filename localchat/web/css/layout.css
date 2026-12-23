@@ -27,7 +27,7 @@ body:not(.no-sidebar) #show-sidebar {
 
 /* Room for the window's close, minimise and zoom buttons. */
 .native #sidebar .titlebar,
-.native.no-sidebar main .titlebar {
+.native .no-sidebar main .titlebar {
   padding-left: 84px;
 }
 
