@@ -3,6 +3,7 @@ import json
 import socket
 import threading
 import time
+from unittest.mock import patch
 
 from localchat import config, mcp
 from localchat.server import App, serve
@@ -53,6 +54,12 @@ class ApiTest(ServerTestCase):
         self.assertEqual(chat["messages"][-1]["parts"][0]["text"], "Done.")
         response, _ = self.request("GET", f"/api/chats/{chat['id']}/events")
         self.assertEqual(response.status, 204)
+
+    def test_starting_does_not_wait_for_the_network(self):
+        with patch("socket.getfqdn", side_effect=AssertionError):
+            server = serve(self.app, 0)
+        server.shutdown()
+        server.server_close()
 
     def test_other_websites_are_refused(self):
         for headers in ({"Origin": "https://evil.com"}, {"Host": "evil.com"}):

@@ -5,7 +5,7 @@
 | [Qwen4 35B Uncensored](https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF) | 36.9 GB | 64 GB | Apache 2.0 | The best here: fast, capable, sees images |
 | [Inkling 2 Mini Uncensored](https://huggingface.co/AtomicChat/Inkling-2-Mini-Uncensored-GGUF) | 17.2 GB | 32 GB | Apache 2.0 | Half the size, sees images, writes at about half the speed |
 | The same, compact (`AD-IQ2_M`) | 9.3 GB | 16 GB | Apache 2.0 | Squeezed harder to fit. Fine for chat and writing |
-| [Qwen3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | 3.4 GB | 8 GB | Apache 2.0 | **Not uncensored.** For Macs too small or slow for the others, or to start at once |
+| [Qwen3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | 3.4 GB | 8 GB | Apache 2.0 | For Macs too small or slow for the others, or to start at once |
 
 The app suggests the best one that fits your Mac and is not too slow on it. The first two
 were tested with everything the app does: files, commands, images, web, GitHub, dictation
@@ -27,13 +27,15 @@ when you start typing. To remove a model, delete its folder in the models folder
 
 Behind a mirror? The app follows the `HF_ENDPOINT` setting, as Hugging Face's own tools do.
 
-## Uncensored?
+## Security testing
 
-The Qwen4 and Inkling models above had their refusals removed by the people who publish
-them. They answer questions that others decline, and leave the judgement to you. That says
-nothing about whether an answer is right. The originals, such as
-[Qwen4 35B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), work the same way: paste
-their link.
+Most models are trained to decline questions about exploits, even from someone testing
+their own system. The Qwen4 and Inkling models above are versions whose publishers removed
+that training, so they answer. Use them on systems you own or are authorised to test, and
+check what they say: an answer can still be wrong.
+
+Prefer an original? [Qwen4 35B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) works
+the same way: paste its link.
 
 ## Effort
 

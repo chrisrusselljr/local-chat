@@ -27,8 +27,8 @@ export class Sidebar {
     $("search").addEventListener("keydown", async (event) => {
       if (event.key === "Escape") this.clearSearch();
       if (event.key !== "Enter") return;
-      await this.refresh(); // The list can still be the one for fewer letters.
-      if (this.chats[0]) this.open(this.chats[0]);
+      const [first] = await this.find(); // The list on screen can still be the one for fewer letters.
+      if (first && !first.deleted) this.open(first);
     });
     $("chats").addEventListener("keydown", (event) => this.onKey(event));
     $("shelf").addEventListener("click", () => this.showShelf(!this.onShelf));
@@ -51,10 +51,15 @@ export class Sidebar {
     return this.refresh();
   }
 
+  /** The chats that belong in the list now. */
+  async find() {
+    const shelf = this.onShelf && !this.query;
+    return (await (shelf ? api.shelf() : api.chats(this.query))).chats;
+  }
+
   async refresh() {
     const request = (this.request = {});
-    const shelf = this.onShelf && !this.query;
-    const { chats } = await (shelf ? api.shelf() : api.chats(this.query));
+    const chats = await this.find();
     if (request !== this.request) return; // A newer answer is on its way.
     this.chats = chats;
     const listed = new Set(chats.map(({ id }) => id));

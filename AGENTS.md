@@ -8,7 +8,7 @@ for you, the agent. People start at [README.md](README.md).
 Aim for the shortest way to a first answer. Tell them what each step does.
 
 1. **Check the Mac.** It needs an Apple chip, macOS 13 or newer, 8 GB of memory (16 GB
-   for an uncensored model) and 9 to 42 GB of free disk space. Stop here otherwise: there is no
+   for a recommended model) and 9 to 42 GB of free disk space. Stop here otherwise: there is no
    Intel, Windows or Linux version. [Something else?](README.md#something-else) lists
    apps that work there.
 

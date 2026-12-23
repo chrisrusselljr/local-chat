@@ -1,12 +1,13 @@
 import json
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest.mock import patch
 
 from localchat import config
 from localchat import model as model_module
 from localchat.model import Cancel, Cancelled, Model, ModelError
+from localchat.server import Server
 
 from .support import TestCase
 
@@ -59,7 +60,7 @@ class ModelTest(TestCase):
         super().setUp()
         config.API_KEY.write_text("our-key")
         LlamaServer.key = "Bearer our-key"
-        server = ThreadingHTTPServer(("127.0.0.1", 0), LlamaServer)
+        server = Server(("127.0.0.1", 0), LlamaServer)
         server.daemon_threads = True
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()

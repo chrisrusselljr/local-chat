@@ -70,7 +70,7 @@ SMALL = Suggestion(
     "unsloth/Qwen3.5-4B-GGUF",
     3.4,
     55,
-    "Quick to get, for simple tasks. Not uncensored",
+    "Quick to get, for simple tasks",
 )
 
 
