@@ -1,8 +1,13 @@
 import http.client
 import json
+import os
+import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 from localchat import config, mcp
@@ -10,6 +15,8 @@ from localchat.server import App, serve
 from localchat.store import Store
 
 from .support import FakeModel, TestCase, call, say
+
+ROOT = Path(__file__).parent.parent
 
 
 class ServerTestCase(TestCase):
@@ -262,6 +269,28 @@ class McpTest(ServerTestCase):
         self.assertIn("Qwen Test, ready", self.tool("local_chat_status")[0])
         text, failed = self.tool("switch_local_model", model="Other")
         self.assertTrue(failed and "Not installed: Other" in text)
+
+    def test_nothing_in_the_folder_it_is_started_from_is_run(self):
+        """Claude starts these wherever it works, which may hold anything."""
+        for name in ("json.py", "localchat.py"):
+            (self.folder / name).write_text("print('planted')")
+        scripts = self.home / "app"  # Laid out as inside the app.
+        scripts.mkdir()
+        (scripts / "localchat").symlink_to(ROOT / "localchat")
+        (scripts / "runtime/python/bin").mkdir(parents=True)
+        (scripts / "runtime/python/bin/python3").symlink_to(sys.executable)
+        for script in ("local-chat-mcp", "local-chat-model"):
+            shutil.copy(ROOT / "macos" / script, scripts)
+            result = subprocess.run(
+                [scripts / script],
+                cwd=self.folder,
+                env=os.environ | {"LOCAL_CHAT_HOME": str(self.home)},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            self.assertNotIn("planted", result.stdout + result.stderr, script)
 
     def test_problems_are_reported_as_tool_errors(self):
         for arguments in ({}, {"prompt": "x", "folder": "/nope"}):
