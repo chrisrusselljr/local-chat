@@ -9,7 +9,9 @@ rm -rf "$app" build/AppIcon.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 swiftc -O -target arm64-apple-macos13.0 macos/main.swift macos/dictation.swift -o build/apple & main=$!
-swiftc -O -target x86_64-apple-macos10.15 macos/intel.swift -o build/intel & intel=$!
+# Apple's tools no longer have the Intel copies of these libraries, and it needs none.
+swiftc -O -target x86_64-apple-macos10.15 -runtime-compatibility-version none \
+  macos/intel.swift -o build/intel & intel=$!
 { swiftc -O macos/icon.swift -o build/icon && build/icon build/AppIcon.iconset } & icon=$!
 macos/helpers.sh "$app/Contents/Resources/runtime" & helpers=$!
 wait $main; wait $intel; wait $icon; wait $helpers
