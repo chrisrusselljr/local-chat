@@ -14,7 +14,7 @@ from localchat import config, mcp
 from localchat.server import App, serve
 from localchat.store import Store
 
-from .support import FakeModel, TestCase, call, say
+from .support import FakeModel, TestCase, call, cut, say
 
 ROOT = Path(__file__).parent.parent
 
@@ -203,6 +203,11 @@ class McpTest(ServerTestCase):
         self.assertIn("It was stopped.", text)
         self.assertEqual(self.store.chat(chat)["queue"], [])
         self.assertIn("Nothing", self.tool("stop_local_reply", chat_id=chat)[0])
+
+    def test_an_agent_gets_all_of_an_answer_that_carried_on(self):
+        self.model.steps = [cut("The start,"), say("and the end")]
+        text, _ = self.tool("ask_local_model", prompt="Go")
+        self.assertIn("The start,\n\nand the end", text)
 
     def test_an_agent_can_show_it_a_picture(self):
         picture = self.home / "a.png"

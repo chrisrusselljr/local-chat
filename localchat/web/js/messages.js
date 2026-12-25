@@ -127,14 +127,14 @@ export class AssistantMessage {
   /** The checklist stays in view at the top while its reply is on screen. */
   drawPlan() {
     const steps = this.message.meta.plan;
-    if (!steps) return;
+    this.plan.hidden = !steps || this.message.meta.carried_on; // Then the next part shows it.
+    if (this.plan.hidden) return;
     // The model sometimes ticks steps out of order, so look after the last one it finished.
     const last = steps.findLastIndex((step) => step.done);
     const next = steps.findIndex((step, index) => index > last && !step.done);
     const current = this.live ? next : -1;
     const done = steps.filter((step) => step.done).length;
     const open = this.plan.firstElementChild?.open ?? true;
-    this.plan.hidden = false;
     patch(this.plan, el("div", {}, el("details", { open },
       el("summary", {},
         el("strong", { class: "when-open" }, "Plan"),
@@ -163,7 +163,7 @@ export class AssistantMessage {
     this.dirty.clear();
     this.drawPlan();
     message.parts.forEach((_, index) => this.draw(index));
-    const { status, error, finish } = message.meta;
+    const { status, error, finish, carried_on } = message.meta;
     const retry = (label) =>
       el("button", { type: "button", class: "button", onclick: this.handlers.onRetry }, label);
     const more = () =>
@@ -173,8 +173,9 @@ export class AssistantMessage {
       this.footer.append(el("div", { class: "outcome error", role: "alert" }, error, retry("Try again")));
     } else if (status === "stopped") {
       this.footer.append(el("div", { class: "outcome" }, "Stopped"));
-    } else if (finish === "length" || finish === "steps") {
-      this.footer.append(el("div", { class: "outcome" }, "Paused at the length limit", more()));
+    } else if (finish && finish !== "stop" && !carried_on) {
+      const reason = finish === "stuck" ? "Paused, as it kept trying the same thing" : "Paused at the length limit";
+      this.footer.append(el("div", { class: "outcome" }, reason, more()));
     }
     this.footer.append(this.actions());
   }

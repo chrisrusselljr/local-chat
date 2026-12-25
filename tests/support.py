@@ -26,6 +26,11 @@ def say(text: str) -> list[dict]:
     ]
 
 
+def cut(text: str) -> list[dict]:
+    """A model step that reaches the length limit."""
+    return say(text)[:-1] + [_end("length")]
+
+
 def think(text: str) -> list[dict]:
     return [_chunk(reasoning_content=text)]
 

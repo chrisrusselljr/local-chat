@@ -77,7 +77,13 @@ Finished blocks are not touched again. Scrolling up lets go of the end at once.
 strictly, that ends the block early. `fence.js` lets blocks of prose hold blocks of code.
 
 **Small models need guard rails, not more prompting.** Repeating an identical look-up is
-refused, thinking has a token limit, and a reply stops after 50 steps.
+refused, thinking has a token limit, and a reply pauses when 12 tool calls in a row fail or
+are the same one or two.
+
+**A long job is not cut off.** A reply goes on for as many steps as it needs. When the
+context is full, or one answer reaches its length limit, a new message carries on from
+there with the same plan, and what came before can be summarised. This happens before the
+queue gets its turn.
 
 **A suggestion is not trusted either.** Return sends it as your own words, and a web page in
 the chat could have steered it. So it never contains a link, because links you wrote open
