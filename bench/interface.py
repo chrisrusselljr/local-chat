@@ -43,6 +43,17 @@ HAIRY = (
     "2. Look at the `result`:\n\n   | Name | Value |\n   |---|---|\n   | a | 1 |\n   | b | 2 |\n\n"
     f"```js\nconst a = `one ${{two}}`;\n// {LONG_LINE}\nfunction b() {{\n  return a;\n}}\n```\n\n"
 ) * 4
+# What 400 steps leave behind.
+JOB = [
+    part
+    for n in range(400)
+    for part in (
+        {"type": "thinking", "text": f"Now file {n}. " * 40, "seconds": 2},
+        {"type": "tool", "id": f"{n}", "name": "read_file", "args": "{}"}
+        | {"title": f"Read file {n}", "status": "done", "detail": ""}
+        | {"result": f"{n:4}  value = compute(value)\n" * 400, "seconds": 0.1},
+    )
+] + [{"type": "text", "text": ANSWER.format(n=1)}]
 REPLIES = {
     "stream": "Fresh words. " + ANSWER.format(n=7) * 12,
     "hairy": HAIRY,
@@ -50,7 +61,6 @@ REPLIES = {
 }
 TOOLS = """
 const frame = () => new Promise(requestAnimationFrame);
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const scroller = $("#scroller");
 const visit = async (id) => {
   const start = performance.now();
@@ -114,12 +124,16 @@ class Bench(ServerTestCase):
                     rows,
                 )
         self.long, self.other = f"{0:032x}", f"{1:032x}"
+        self.job = self.store.create_chat({"folder": str(self.folder)})["id"]
+        self.store.update_chat(self.job, title="Long job")
+        self.store.add_message(self.job, "user", [{"type": "text", "text": "Go"}])
+        self.store.add_message(self.job, "assistant", JOB, {"status": "done"})
 
     def play(self, script: str) -> dict:
         script = "\n// reload\n".join(
             HELPERS
             + TOOLS
-            + f'const LONG = "{self.long}", OTHER = "{self.other}";'
+            + f'const LONG = "{self.long}", OTHER = "{self.other}", JOB = "{self.job}";'
             + part
             for part in script.split("\n// reload\n")
         )
@@ -158,6 +172,20 @@ SCRIPTS = {
         for (let i = 0; i < 5; i++) { other.push(await visit(OTHER)); long.push(await visit(LONG)); }
         const median = (list) => Math.round(list.sort((a, b) => a - b)[list.length >> 1]);
         return JSON.stringify({ "open long chat ms": median(long), "open short chat ms": median(other), "nodes": all("*").length });
+    """,
+    "job": """
+        await until(() => $(`.chat-row a[href="#${JOB}"]`)); await visit(OTHER);
+        const open = async () => {
+          const start = performance.now();
+          $(`.chat-row a[href="#${JOB}"]`).click();
+          await until(() => all(".step").length > 700); await frame(); await frame();
+          return Math.round(performance.now() - start);
+        };
+        const first = await open(); await visit(OTHER); const again = await open();
+        const gaps = []; let last = performance.now(), on = true;
+        (async () => { while (on) { await frame(); const now = performance.now(); gaps.push(now - last); last = now; } })();
+        send("Go"); await until(() => all(".assistant").length === 2); await settled(); on = false;
+        return JSON.stringify({ "open ms": first, "again ms": again, "slowest frame in the next reply ms": Math.round(Math.max(...gaps)), "nodes": all("*").length });
     """,
     "refresh": """
         await until(() => $(`.chat-row a[href="#${LONG}"]`)); await visit(LONG);
