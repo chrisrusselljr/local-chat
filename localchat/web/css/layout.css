@@ -537,6 +537,7 @@ main {
 
 #queue:not(:empty) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* Or a long message widens it. */
   gap: 6px;
   margin-bottom: 8px;
 }

@@ -421,6 +421,23 @@ class InterfaceTest(PageTestCase):
         """
         )
 
+    def test_a_long_queued_message_stays_as_wide_as_the_message_box(self):
+        self.model.steps = [unfinished("Half")]
+        self.check(
+            """
+            const key = () => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            send("First");
+            await until(() => $(".assistant .prose"));
+            type("Many words here. ".repeat(40)); key();
+            await until(() => all(".queued").length === 1);
+            type("x".repeat(600)); key();
+            await until(() => all(".queued").length === 2);
+            const right = $("#composer").getBoundingClientRect().right;
+            equal(all(".queued").map((row) => row.getBoundingClientRect().right), [right, right]);
+            equal(all(".queued button").every((b) => b.getBoundingClientRect().right < right), true);
+        """
+        )
+
     def test_the_queue_survives_a_refresh(self):
         self.model.steps = [unfinished("Half")]
         self.check(
