@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from .support import call, say, slowly, think, unfinished
+from .support import call, cut, say, slowly, think, unfinished
 from localchat.server import Handler
 
 from .test_server import ServerTestCase
@@ -526,6 +526,24 @@ class InterfaceTest(PageTestCase):
             send("First");
             send("Second");
             await until(() => $("#prompt").value === "First\\n\\nSecond", "both back in the box");
+        """
+        )
+
+    def test_a_reply_that_carries_on_reads_as_one(self):
+        plan = ("make_plan", {"steps": ["Look", "Fix"]})
+        self.model.steps = [call(plan), cut("The start,"), unfinished("and the rest")]
+        self.store.update_chat(
+            chat := self.store.create_chat()["id"], options={"folder": str(self.folder)}
+        )
+        self.store.update_chat(chat, title="Work")
+        self.check(
+            """
+            await tap(".chat-row a[title='Work']");
+            await until(() => $("#title").textContent === "Work");
+            send("Go");
+            await until(() => $(".assistant:last-child .prose")?.textContent.trim() === "and the rest");
+            const plans = () => all(".plan").filter((plan) => plan.checkVisibility()).length;
+            equal([all(".assistant").length, plans(), all(".outcome").length], [2, 1, 0]);
         """
         )
 

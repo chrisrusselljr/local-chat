@@ -276,8 +276,18 @@ def check_local_reply(chat_id: str) -> str:
         reply = chat["messages"][-1]
         waiting = [p for p in reply["parts"] if p.get("status") == "waiting"]
         if not chat["active"] or waiting or time.monotonic() > deadline:
-            return _describe(chat, reply, waiting)
+            return _describe(chat, _whole(chat["messages"]), waiting)
         time.sleep(0.2)
+
+
+def _whole(messages: list) -> dict:
+    """The last reply, with what it wrote before it carried on after a length limit."""
+    *earlier, reply = messages
+    parts = reply["parts"]
+    while earlier and reply["meta"].get("continues"):
+        reply = earlier.pop()
+        parts = reply["parts"] + parts
+    return messages[-1] | {"parts": parts}
 
 
 def _describe(chat: dict, reply: dict, waiting: list) -> str:

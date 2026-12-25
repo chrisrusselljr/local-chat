@@ -409,10 +409,11 @@ function explainSlowness(speed) {
   notify(`${model.name} is heavy for this Mac, so replies are slow. A smaller model will be quicker.`, "Choose one", guard(addModel));
 }
 
-/** The app has already started on the next message in the queue, or on several. */
+/** The app has already started on the next message in the queue, or on several, or it
+ * carries on with a long reply. */
 function carryOn({ earlier, message, reply, queue }) {
   chat.queue = queue;
-  [...earlier, message].forEach(addMessage);
+  [...earlier, message].filter(Boolean).forEach(addMessage);
   addMessage(reply);
   setLive(shown.get(reply.id));
   follow();

@@ -73,6 +73,11 @@ so your reply was cut short. They still want what they asked for earlier. In one
 cover this and everything above that is unfinished or unanswered. If messages conflict, \
 the newest one wins. Never mention this note.]"""
 
+CARRY_ON = """[Automatic note, not from the user: your reply reached a length limit. Go on \
+from exactly where it stopped, until everything the user asked for is done. Do not start \
+again, and do not repeat or summarise what you already wrote. If it stopped inside a code \
+block, open the block again. Never mention this note.]"""
+
 WEB_GUIDE = """
 You can search the web and GitHub. Use them when facts may have changed, when you are \
 unsure, or when the user wants to know what already exists. When they are building \
@@ -242,7 +247,7 @@ class History:
             return
         told = recent
         if recent[-1]["meta"].get("status") == "running":
-            told = recent[: _last_question(recent)]
+            told = recent[: _last_turn(recent)]
         # At the end of the finished turns, which the model has just read.
         summary = self.aside(told, SUMMARISE_ABOVE, SUMMARY_TOKENS, cancel)
         if not summary:
@@ -277,14 +282,14 @@ class History:
     def _oldest(self, recent: list) -> list:
         """Everything before the newest stretch that fits the target size."""
         room = self.budget * KEEP
-        keep_from = _last_question(recent)
+        keep_from = _last_turn(recent)
         for index in range(len(recent) - 1, -1, -1):
             room -= self.model.count_tokens(
                 {"messages": to_model([recent[index]], self.model.vision)}
             )
             if room < 0:
                 break
-            if recent[index]["role"] == "user":
+            if _begins_turn(recent[index]):
                 keep_from = min(keep_from, index)
         return recent[:keep_from]
 
@@ -295,8 +300,13 @@ class History:
         return [text[start : start + size] for start in range(0, len(text), size)]
 
 
-def _last_question(messages: list) -> int:
-    return max(i for i, m in enumerate(messages) if m["role"] == "user")
+def _begins_turn(message: dict) -> bool:
+    """You asked something, or a long reply carried on. A summary can end before it."""
+    return message["role"] == "user" or "continues" in message.get("meta", {})
+
+
+def _last_turn(messages: list) -> int:
+    return max(i for i, m in enumerate(messages) if _begins_turn(m))
 
 
 def to_model(messages: list, vision: bool, reminder: str = "") -> list[dict]:
@@ -315,7 +325,10 @@ def to_model(messages: list, vision: bool, reminder: str = "") -> list[dict]:
         if message["role"] == "user":
             asked.append(_user_content(message, vision))
             continue
-        was_cut = message.get("meta", {}).get("cut", False)
+        meta = message.get("meta", {})
+        if meta.get("continues"):
+            asked.append(CARRY_ON)
+        was_cut = meta.get("cut", False)
         if was_cut and all(part["type"] == "thinking" for part in message["parts"]):
             cut = True  # It had not said anything yet.
             continue

@@ -28,7 +28,7 @@ from types import SimpleNamespace
 from typing import NamedTuple
 
 from . import dictation, suggest
-from .history import History
+from .history import History, TooLong
 from .model import THOUGHT_ROOM, Cancel, Cancelled, Model, ModelError, thinking_up_to
 from .store import UNTITLED, NotFound, Store, close_open_tools, plain_text
 from .tools import Action, Context, ToolError, TryLater, available, plan
@@ -40,7 +40,11 @@ PREPARING = {
     "run_command": "Preparing a command",
     "make_plan": "Planning",
 }
-MAX_STEPS = 50
+MAX_STEPS = 1000
+# How often a reply may carry on by itself, by what it ran out of. An answer that is
+# still not over after so much text is probably repeating itself.
+CARRY_ON = {"length": 3, "full": 20}
+STUCK = 12  # So many calls in a row that fail, or are the same one or two.
 LIVE_OUTPUT_CHARS = 20_000
 SAMPLING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0}
 # Reasoning level, and a limit in tokens because small models can think in circles.
@@ -83,12 +87,12 @@ class Engine:
         self._lock = threading.RLock()
         self._closing = False
 
-    def start(self, chat_id: str) -> Reply:
-        """Answer the newest user message in a chat."""
+    def start(self, chat_id: str, continues: int = 0) -> Reply:
+        """Answer the newest user message in a chat, or carry on with the answer."""
         with self._lock:
             if chat_id in self._replies:
                 raise Busy("This chat is still replying. Stop it first.")
-            reply = Reply(self, chat_id)
+            reply = Reply(self, chat_id, continues)
             self._replies[chat_id] = reply
         threading.Thread(target=self._run, args=(reply,), daemon=True).start()
         return reply
@@ -126,7 +130,7 @@ class Engine:
             last = self.store.messages(chat_id)[-1]
             if last["role"] == "assistant":
                 self.store.truncate(chat_id, last["id"])
-            return self.start(chat_id)
+            return self.start(chat_id, last["meta"].get("continues", 0))
 
     def unqueue(self, chat_id: str, item_id: str) -> dict | None:
         """Take a message out of the queue, unless its turn has just come."""
@@ -162,9 +166,23 @@ class Engine:
             self._tidy(reply)
 
     def _follow_up(self, reply: Reply) -> dict | None:
-        """Start on the queue. After a Stop or an error it waits for you instead."""
+        """Finish the job, then start on the queue. After a Stop or an error it waits
+        for you instead."""
         waiting = self.store.chat(reply.chat_id)["queue"]
-        done = reply.message["meta"].get("status") == "done"
+        meta = reply.message["meta"]
+        done = meta.get("status") == "done"
+        times = meta.get("continues", 0)
+        if done and times < CARRY_ON.get(meta["finish"], 0) and not self._closing:
+            if reply.gives_way:
+                meta["cut"] = True
+            elif reply.cancel:
+                return None
+            else:
+                meta["carried_on"] = True
+            self.store.save_message(reply.message)
+            if not reply.gives_way:
+                following = self.start(reply.chat_id, times + 1).message
+                return {"earlier": [], "reply": following, "queue": waiting}
         if not waiting or self._closing or not (done or reply.gives_way):
             return None
         now = _hurried(waiting) or 1
@@ -342,16 +360,20 @@ def _hurried(waiting: list) -> int:
 
 
 class Reply:
-    def __init__(self, engine: Engine, chat_id: str) -> None:
+    def __init__(self, engine: Engine, chat_id: str, continues: int = 0) -> None:
         self.engine, self.chat_id = engine, chat_id
         self.store, self.model = engine.store, engine.model
         self.cancel = Cancel()
         self.finished = threading.Event()
         self.state = "running"
         self.gives_way = False  # Cut short for the next message in the queue.
-        self.message = self.store.add_message(
-            chat_id, "assistant", [], {"status": "running"}
-        )
+        self._plan = _unfinished_plan(self.store.messages(chat_id))
+        meta: dict = {"status": "running"}
+        if continues:
+            meta["continues"] = continues
+            if self._plan:
+                meta["plan"] = [dict(step) for step in self._plan]
+        self.message = self.store.add_message(chat_id, "assistant", [], meta)
         self.parts: list[dict] = self.message["parts"]
         self.history: History | None = None
         self._title = self.store.chat(chat_id)["title"]
@@ -362,7 +384,6 @@ class Reply:
         self._decisions: dict[str, bool] = {}
         self._started = time.monotonic()
         self._stats = {"tokens": 0, "seconds": 0.0}
-        self._plan: list[dict] = []
         self._already_read: set[tuple[str, str]] = set()
 
     # -- Viewers -----------------------------------------------------------
@@ -496,7 +517,12 @@ class Reply:
             with self._model_turn():
                 self.engine.reading(self.chat_id)
                 self._say("Thinking" if thinking else "Reading")
-                request = self.history.request(messages, self.cancel, self._say)
+                try:
+                    request = self.history.request(messages, self.cancel, self._say)
+                except TooLong:
+                    if not self.parts:
+                        raise
+                    return "full"  # Carrying on, it can summarise what it did so far.
                 request.update(thinking_up_to(thinking, self.history.effort))
                 if self.model.name.startswith("Qwen"):  # Others bring their own.
                     request.update(THINKING_SAMPLING if thinking else SAMPLING)
@@ -509,7 +535,15 @@ class Reply:
                 self.store.save_message(self.message)
             if not calls:
                 return finish
-        return "steps"
+            if self._is_stuck():
+                break
+        return "stuck"
+
+    def _is_stuck(self) -> bool:
+        calls = [part for part in self.parts if part["type"] == "tool"][-STUCK:]
+        failed = all(call["status"] in ("error", "denied") for call in calls)
+        kinds = {(call["name"], call["args"]) for call in calls}
+        return len(calls) == STUCK and (failed or len(kinds) <= 2)
 
     def _generate(self, request: dict) -> tuple[str, list[dict]]:
         """Stream one model step into parts. Returns why it ended, and tool calls."""
@@ -717,6 +751,13 @@ def _short(text: str, limit: int = 48) -> str:
     """The first words of a message, to stand in for a title."""
     line = " ".join(text.split())
     return line if len(line) <= limit else line[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def _unfinished_plan(messages: list) -> list[dict]:
+    """From the reply before, so that the model can go on ticking it off."""
+    replies = [message for message in messages if message["role"] == "assistant"]
+    plan = replies[-1]["meta"].get("plan", []) if replies else []
+    return [] if all(step["done"] for step in plan) else [dict(step) for step in plan]
 
 
 def _known_text(messages: list) -> str:

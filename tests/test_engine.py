@@ -3,12 +3,12 @@ import time
 from unittest.mock import patch
 
 from localchat.engine import Busy
-from localchat.history import CUT_SHORT
+from localchat.history import CARRY_ON, CUT_SHORT
 from localchat.model import SHORT_THOUGHT, Cancel
 from localchat.store import plain_text
 from localchat.tools import TryLater, web
 
-from .support import TestCase, call, say, think, tools_in, unfinished
+from .support import TestCase, call, cut, say, think, tools_in, unfinished
 
 
 class ReplyTest(TestCase):
@@ -123,6 +123,34 @@ class ReplyTest(TestCase):
         self.settle(engine)
         self.assertEqual(self.asked(engine)[1:], ["D"])
         self.assertEqual(self.said(engine, chat)[-3:], ["Both", "D", "More"])
+
+    def test_a_long_answer_is_finished_before_the_next_message(self):
+        engine, chat = self.engine(cut("One"), cut("two"), say("three"), say("Next"))
+        engine.model.hold = threading.Event()
+        self.queue_up(engine, chat, ("A", ""), ("B", "next"))
+        engine.model.hold.set()
+        self.settle(engine)
+        self.assertEqual(
+            self.said(engine, chat), ["A", "One", "two", "three", "B", "Next"]
+        )
+        self.assertEqual(self.asked(engine), ["A", CARRY_ON, CARRY_ON, "B"])
+
+    def test_an_answer_without_an_end_is_paused(self):
+        engine, chat = self.engine(*[cut("again")] * 9)
+        self.queue_up(engine, chat, ("A", ""))
+        self.settle(engine)
+        self.assertEqual(self.said(engine, chat), ["A"] + ["again"] * 4)
+
+    def test_stop_also_stops_a_reply_that_would_carry_on(self):
+        engine, chat = self.engine(cut("One"), unfinished("two"))
+        self.queue_up(engine, chat, ("A", ""))
+        while len(engine.model.requests) < 2:
+            time.sleep(0.01)
+        engine.stop(chat)
+        self.settle(engine)
+        last = engine.store.messages(chat)[-1]
+        self.assertEqual(last["meta"]["status"], "stopped")
+        self.assertEqual(len(engine.store.messages(chat)), 3)
 
     def test_a_reply_you_stopped_yourself_is_not_picked_up_again(self):
         engine, chat = self.engine(unfinished("Half"), say("New"))
@@ -518,6 +546,44 @@ class ToolUseTest(TestCase):
         engine, chat = self.start(*calls, say("Ok"), web=True)
         tools = tools_in(self.ask(engine, chat, decide=False))
         self.assertEqual([tool["status"] for tool in tools], ["error", "denied"])
+
+    def test_a_long_job_is_not_cut_off(self):
+        looks = [call(("search_files", {"query": str(n)})) for n in range(70)]
+        engine, chat = self.start(*looks, say("All done"))
+        reply = self.ask(engine, chat)
+        self.assertEqual(len(tools_in(reply)), 70)
+        self.assertEqual(plain_text(reply["parts"]), "All done")
+
+    def test_going_round_in_circles_ends(self):
+        for args in ({"path": "."}, {"path": "../x"}):
+            engine, chat = self.start(*[call(("list_files", args))] * 30)
+            reply = self.ask(engine, chat)
+            self.assertEqual(reply["meta"]["finish"], "stuck")
+            self.assertEqual(len(tools_in(reply)), 12)
+
+    def test_a_job_that_fills_the_context_goes_on_with_its_plan(self):
+        plan = ("make_plan", {"steps": ["Look", "Fix"]})
+        lots = [call(("search_files", {"query": f"{n} " * 1500})) for n in range(12)]
+        done = call(("finish_step", {"step": 2}))
+        steps = [call(plan), call(("finish_step", {"step": 1})), *lots, done]
+        engine, chat = self.start(*steps, say("Fixed"))
+        engine.model.context = 9000
+        self.ask(engine, chat, "Fix all of it")
+        for _ in range(500):
+            if not engine.active():
+                break
+            time.sleep(0.01)
+        _, *replies = engine.store.messages(chat)
+        self.assertGreater(len(replies), 1)
+        self.assertEqual(replies[0]["meta"]["finish"], "full")
+        self.assertEqual(plain_text(replies[-1]["parts"]), "Fixed")
+        self.assertEqual(
+            [step["done"] for step in replies[-1]["meta"]["plan"]], [True, True]
+        )
+        self.assertIn("Fix all of it", engine.model.summaries[0])
+        asked = engine.model.requests[-1]["messages"]
+        self.assertIn("Summary", asked[0]["content"])
+        self.assertEqual(asked[1], {"role": "user", "content": CARRY_ON})
 
     def test_a_plan_is_shown_and_ticked_off(self):
         plan = ("make_plan", {"steps": ["Look", "Fix"]})
