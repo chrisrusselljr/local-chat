@@ -168,7 +168,7 @@ rest is calculated, so [your results](docs/performance.md#measure-your-mac) are 
 | ↩ / ⇧↩ | Send / new line. During a reply, the message waits its turn |
 | ↩ in an empty box | Allow the step it asks about, or send the suggested message |
 | ⇥ or → in an empty box | Put the suggested message in the box, to edit it |
-| ⌘↩ | Send now: the reply stops, keeps what it wrote, and yours is answered |
+| ⌘↩ | Send now: the reply stops and keeps what it wrote. The next one covers your new message and what was unfinished. In an empty box, it sends the first message waiting |
 | ⌘D | Dictate. Right-click the microphone to keep your exact words |
 | ⇧⌘C | Copy the last code block, or the last reply as Markdown |
 | ⌃⌘A | Archive the chat |

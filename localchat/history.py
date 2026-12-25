@@ -67,6 +67,12 @@ PLAN_REMINDER = """
 [Automatic note, not from the user: if you were asked for three or more things, call \
 make_plan now, before changing anything. Otherwise carry on. Never mention this note.]"""
 
+# Models answer the last message and forget the one before, if its reply was cut short.
+CUT_SHORT = """[Automatic note, not from the user: they sent this before you had finished, \
+so your reply was cut short. They still want what they asked for earlier. In one reply, \
+cover this and everything above that is unfinished or unanswered. If messages conflict, \
+the newest one wins. Never mention this note.]"""
+
 WEB_GUIDE = """
 You can search the web and GitHub. Use them when facts may have changed, when you are \
 unsure, or when the user wants to know what already exists. When they are building \
@@ -294,19 +300,44 @@ def _last_question(messages: list) -> int:
 
 
 def to_model(messages: list, vision: bool, reminder: str = "") -> list[dict]:
-    """Our messages → the chat-completions format. `reminder` follows a first look."""
-    converted = []
+    """Our messages → the chat-completions format. `reminder` follows a first look.
+    Messages without a reply in between become one, as some models insist on turns."""
+    converted, asked, cut = [], [], False
+
+    def ask():
+        nonlocal asked, cut
+        if asked:
+            content = _joined([*asked, CUT_SHORT] if cut else asked)
+            converted.append({"role": "user", "content": content})
+        asked, cut = [], False
+
     for message in messages:
         if message["role"] == "user":
-            converted.append(
-                {"role": "user", "content": _user_content(message, vision)}
-            )
-        else:
-            steps = _assistant_steps(message["parts"])
-            if reminder:
-                _remind(steps, reminder)
-            converted += steps
+            asked.append(_user_content(message, vision))
+            continue
+        was_cut = message.get("meta", {}).get("cut", False)
+        if was_cut and all(part["type"] == "thinking" for part in message["parts"]):
+            cut = True  # It had not said anything yet.
+            continue
+        ask()
+        cut = was_cut
+        steps = _assistant_steps(message["parts"])
+        if reminder:
+            _remind(steps, reminder)
+        converted += steps
+    ask()
     return converted
+
+
+def _joined(contents: list):
+    """Text, or a list of pieces when there are images."""
+    if all(isinstance(content, str) for content in contents):
+        return "\n\n".join(contents)
+    pieces = []
+    for content in contents:
+        text = isinstance(content, str)
+        pieces += [{"type": "text", "text": content}] if text else content
+    return pieces
 
 
 def _user_content(message: dict, vision: bool):

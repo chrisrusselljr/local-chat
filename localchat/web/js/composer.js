@@ -212,6 +212,8 @@ export class Composer {
     send.title = stops ? "Stop (Esc)" : this.busy ? "Send after this reply (↩), or now (⌘↩)" : "Send (↩)";
     send.toggleAttribute("data-stops", stops);
     dress(send, stops ? "stop" : "arrowUp");
+    // ⌘↩ sends what is in the box. When that is empty, it sends the first message waiting.
+    $("dock").classList.toggle("interrupts", this.busy && !this.empty);
   }
 
   // -- Images ---------------------------------------------------------------

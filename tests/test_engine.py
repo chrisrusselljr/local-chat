@@ -3,6 +3,7 @@ import time
 from unittest.mock import patch
 
 from localchat.engine import Busy
+from localchat.history import CUT_SHORT
 from localchat.model import SHORT_THOUGHT, Cancel
 from localchat.store import plain_text
 from localchat.tools import TryLater, web
@@ -86,6 +87,53 @@ class ReplyTest(TestCase):
         self.queue_up(engine, chat, ("B", "next"), ("C", "first"))
         self.settle(engine)
         self.assertEqual(self.said(engine, chat), ["A", "Half", "C", "2", "B", "3"])
+
+    def asked(self, engine) -> list[str]:
+        """What the model was told by you, in the last request."""
+        messages = engine.model.requests[-1]["messages"]
+        return [m["content"] for m in messages if m["role"] == "user"]
+
+    def test_messages_sent_at_once_are_answered_together_in_order(self):
+        engine, chat = self.engine(unfinished("Half"), say("All"), say("Later"))
+        self.queue_up(engine, chat, ("A", ""))
+        while not engine.model.requests:
+            time.sleep(0.01)
+        with engine._lock:  # All of them before the first reply has ended.
+            self.queue_up(engine, chat, ("B", "first"), ("D", "next"), ("C", "first"))
+        self.settle(engine)
+        self.assertEqual(
+            self.said(engine, chat), ["A", "Half", "B", "C", "All", "D", "Later"]
+        )
+        self.assertEqual(self.asked(engine), ["A", f"B\n\nC\n\n{CUT_SHORT}", "D"])
+
+    def test_a_message_whose_reply_had_not_begun_is_not_forgotten(self):
+        engine, chat = self.engine(think("Hm"), think("Hm"), say("Both"), say("More"))
+        engine.model.hold = threading.Event()
+        self.queue_up(engine, chat, ("A", ""), ("B", "next"), ("C", "next"))
+        for count, text in enumerate("BC", start=1):
+            while len(engine.model.requests) < count:
+                time.sleep(0.01)
+            engine.send_first(chat, text)
+        while len(engine.model.requests) < 3:
+            time.sleep(0.01)
+        self.assertEqual(self.asked(engine), [f"A\n\nB\n\nC\n\n{CUT_SHORT}"])
+        engine.model.hold.set()
+        self.settle(engine)
+        self.queue_up(engine, chat, ("D", ""))
+        self.settle(engine)
+        self.assertEqual(self.asked(engine)[1:], ["D"])
+        self.assertEqual(self.said(engine, chat)[-3:], ["Both", "D", "More"])
+
+    def test_a_reply_you_stopped_yourself_is_not_picked_up_again(self):
+        engine, chat = self.engine(unfinished("Half"), say("New"))
+        self.queue_up(engine, chat, ("A", ""))
+        while not engine.model.requests:
+            time.sleep(0.01)
+        engine.stop(chat)
+        self.settle(engine)
+        self.queue_up(engine, chat, ("B", ""))
+        self.settle(engine)
+        self.assertEqual(self.asked(engine), ["A", "B"])
 
     def test_a_stop_or_an_error_leaves_the_queue_waiting(self):
         engine, chat = self.engine(unfinished("Half"))

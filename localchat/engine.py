@@ -95,7 +95,8 @@ class Engine:
 
     def send(self, chat_id: str, item: dict, when: str = "") -> dict:
         """Answer a message. If the chat is still replying, `when` puts it in the
-        queue: “next” at the end, “first” at the front, cutting the reply short."""
+        queue: “next” at the end, “first” at the front, cutting the reply short. Several
+        that go first keep the order you sent them in, and are answered together."""
         with self._lock:
             reply = self._replies.get(chat_id)
             if not reply:
@@ -103,7 +104,8 @@ class Engine:
             if not when:
                 raise Busy("This chat is still replying. Stop it first.")
             waiting = self.store.chat(chat_id)["queue"]
-            waiting = [item, *waiting] if when == "first" else [*waiting, item]
+            place = _hurried(waiting) if when == "first" else len(waiting)
+            waiting.insert(place, item | {"hurry": when == "first"})
             self.store.update_chat(chat_id, queue=waiting)
             if when == "first":
                 reply.give_way()
@@ -136,11 +138,15 @@ class Engine:
                 self.store.update_chat(chat_id, queue=waiting)
             return found
 
-    def _answer(self, chat_id: str, item: dict) -> dict:
-        if item.get("replace"):
-            self.store.truncate(chat_id, item["replace"])
-        message = self.store.add_message(chat_id, "user", item["parts"])
-        return {"message": message, "reply": self.start(chat_id).message}
+    def _answer(self, chat_id: str, *items: dict) -> dict:
+        messages = []
+        for item in items:
+            if item.get("replace"):
+                self.store.truncate(chat_id, item["replace"])
+            messages.append(self.store.add_message(chat_id, "user", item["parts"]))
+        *earlier, message = messages
+        reply = self.start(chat_id).message
+        return {"earlier": earlier, "message": message, "reply": reply}
 
     def _run(self, reply: Reply) -> None:
         following = None
@@ -161,8 +167,9 @@ class Engine:
         done = reply.message["meta"].get("status") == "done"
         if not waiting or self._closing or not (done or reply.gives_way):
             return None
-        self.store.update_chat(reply.chat_id, queue=waiting[1:])
-        return self._answer(reply.chat_id, waiting[0]) | {"queue": waiting[1:]}
+        now = _hurried(waiting) or 1
+        self.store.update_chat(reply.chat_id, queue=waiting[now:])
+        return self._answer(reply.chat_id, *waiting[:now]) | {"queue": waiting[now:]}
 
     def _tidy(self, reply: Reply) -> None:
         """Shorten a long chat while nobody is waiting."""
@@ -329,6 +336,11 @@ class Engine:
         self.pause_chores()
 
 
+def _hurried(waiting: list) -> int:
+    """How many messages at the front of the queue could not wait."""
+    return next((i for i, m in enumerate(waiting) if not m.get("hurry")), len(waiting))
+
+
 class Reply:
     def __init__(self, engine: Engine, chat_id: str) -> None:
         self.engine, self.chat_id = engine, chat_id
@@ -432,6 +444,8 @@ class Reply:
             meta["status"] = "done"
         except Cancelled:
             meta["status"] = "stopped"
+            if self.gives_way:
+                meta["cut"] = True  # You still want an answer: see `to_model`.
         except ModelError as error:
             meta.update(status="error", error=str(error))
         except Exception as error:  # A bug must not leave the chat stuck.

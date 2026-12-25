@@ -63,6 +63,12 @@ with the chat, and the server starts the next one itself. They survive a refresh
 answered while you look elsewhere. After a Stop or an error they come back to the message
 box, because the plan has probably changed.
 
+**A message that cannot wait does not cancel the one before.** ⌘↩ cuts the reply short and
+keeps what it wrote. Several of them are answered together, in the order they were sent. A
+model tends to answer the last message only, so `to_model` adds a note after a reply that
+was cut: cover what is unanswered, and where messages conflict, the newest wins. A reply
+you stopped with Esc gets no such note.
+
 **The page is patched, never rebuilt.** While a reply streams in, only what differs is
 changed (`patch.js`), so selecting, scrolling a wide line and pressing Copy keep working.
 Finished blocks are not touched again. Scrolling up lets go of the end at once.
