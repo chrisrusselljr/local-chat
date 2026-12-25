@@ -388,7 +388,7 @@ main {
   width: 100%;
   max-width: calc(var(--column) + 48px);
   margin: 0 auto;
-  padding: 0 24px 18px;
+  padding: 0 24px 24px;
 }
 
 #to-bottom {
@@ -560,6 +560,46 @@ main {
   white-space: nowrap;
 }
 
+.queued:first-child .icon-button:not(:last-child) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: auto;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.queued:first-child .icon-button:not(:last-child) svg,
+.interrupts .queued kbd {
+  display: none;
+}
+
+#dock kbd {
+  color: var(--faint);
+  font: inherit;
+}
+
+#when {
+  position: absolute;
+  right: 26px;
+  bottom: 4px;
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 16px;
+  visibility: hidden;
+}
+
+#when kbd {
+  margin-left: 10px;
+  color: var(--muted);
+}
+
+.interrupts #when {
+  visibility: visible;
+}
+
 #notice {
   display: flex;
   align-items: center;
@@ -607,7 +647,7 @@ main {
   }
 
   #dock {
-    padding: 0 12px 12px;
+    padding: 0 12px 24px;
   }
 
   #web span,

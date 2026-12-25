@@ -438,6 +438,126 @@ class InterfaceTest(PageTestCase):
         """
         )
 
+    def test_messages_sent_quickly_all_show_and_are_answered_in_order(self):
+        self.model.steps = [unfinished("Half")]
+        self.check(
+            """
+            const key = (keys) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...keys, bubbles: true }));
+            send("First");
+            await until(() => $(".assistant .prose")?.textContent.trim() === "Half");
+            type("Second"); key({ metaKey: true });
+            type("Third"); key({ metaKey: true });
+            await settled();
+            type("Fourth"); key();
+            await until(() => all(".user .bubble").length === 4);
+            await settled();
+            equal(all(".user .bubble").map((b) => b.textContent), ["First", "Second", "Third", "Fourth"]);
+            equal(all(".queued").length, 0);
+        """
+        )
+        asked = [m["content"] for m in self.model.requests[-1]["messages"][1:]]
+        everything = " ".join(asked)
+        places = [everything.index(w) for w in ("First", "Second", "Third", "Fourth")]
+        self.assertEqual(places, sorted(places))
+
+    def test_two_waiting_messages_can_both_be_sent_at_once(self):
+        self.model.steps = [unfinished("Half")]
+        self.check(
+            """
+            const key = (keys) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...keys, bubbles: true }));
+            send("First");
+            await until(() => $(".assistant .prose")?.textContent.trim() === "Half");
+            type("Second"); key();
+            type("Third"); key();
+            await until(() => all(".queued").length === 2);
+            key({ metaKey: true }); key({ metaKey: true });
+            await until(() => !all(".queued").length);
+            await settled();
+            equal(all(".user .bubble").map((b) => b.textContent), ["First", "Second", "Third"]);
+        """
+        )
+        asked = [m["content"] for m in self.model.requests[-1]["messages"][1:]]
+        everything = " ".join(asked)
+        self.assertLess(everything.index("Second"), everything.index("Third"))
+
+    def test_quick_messages_in_a_new_chat_stay_in_one_chat(self):
+        self.model.steps = [unfinished("Half"), say("Both")]
+        self.check(
+            """
+            const key = (keys) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...keys, bubbles: true }));
+            send("First");
+            type("Second"); key({ metaKey: true });
+            await until(() => $(".assistant:last-child .prose")?.textContent.trim() === "Both");
+            equal(all(".user .bubble").map((b) => b.textContent), ["First", "Second"]);
+        """
+        )
+        self.assertEqual(len(self.store.chats()), 1)
+
+    def test_quick_messages_reach_the_chat_you_wrote_them_in(self):
+        other = self.store.create_chat()["id"]
+        self.store.update_chat(other, title="Other")
+        self.check(
+            """
+            const key = (keys) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...keys, bubbles: true }));
+            await tap(".chat-row a[title='Other']");
+            await until(() => $("#title").textContent === "Other");
+            send("First");
+            type("Second"); key({ metaKey: true });
+            type("Third"); key({ metaKey: true });
+            $("#new-chat").click();
+            await pause(1000);
+            equal(all(".message").length, 0);
+        """
+        )
+        said = [m for m in self.store.messages(other) if m["role"] == "user"]
+        self.assertEqual(
+            [m["parts"][0]["text"] for m in said], ["First", "Second", "Third"]
+        )
+        self.assertEqual(len(self.store.chats()), 1)
+
+    def test_quick_messages_that_fail_all_come_back(self):
+        self.check(
+            """
+            const real = window.fetch;
+            window.fetch = async (url, options) => {
+              if (options?.method === "POST" && url.endsWith("/messages")) throw new Error("No answer");
+              return real(url, options);
+            };
+            send("First");
+            send("Second");
+            await until(() => $("#prompt").value === "First\\n\\nSecond", "both back in the box");
+        """
+        )
+
+    def test_the_shortcut_is_shown_next_to_what_it_sends(self):
+        self.model.steps = [unfinished("Half"), unfinished("Second answer")]
+        self.check(
+            """
+            const key = (keys) => $("#prompt").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...keys, bubbles: true }));
+            const shown = (node) => node?.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
+            const hints = () => [shown($("#when")), all(".queued kbd").filter(shown).length];
+            type("Nothing is running");
+            equal(hints(), [false, 0]);
+            send("First");
+            await until(() => $(".assistant .prose"));
+            equal(hints(), [false, 0]);
+            type("Second");
+            equal(hints(), [true, 0]);
+            key();
+            await until(() => all(".queued").length === 1);
+            type("Third"); key();
+            await until(() => all(".queued").length === 2);
+            equal(hints(), [false, 1]);
+            type("Fourth");
+            equal(hints(), [true, 0]);
+            type("");
+            key({ metaKey: true });
+            await until(() => $(".assistant:last-child .prose")?.textContent.trim() === "Second answer");
+            equal(all(".queued span").map((span) => span.textContent), ["Next: Third"]);
+            equal(hints(), [false, 1]);
+        """
+        )
+
     def test_the_queue_survives_a_refresh(self):
         self.model.steps = [unfinished("Half")]
         self.check(

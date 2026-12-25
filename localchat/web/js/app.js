@@ -57,7 +57,10 @@ const sidebar = new Sidebar({
 
 const composer = new Composer({
   onSend: guard(send),
-  onHurry: guard(async () => chat?.queue.length && live && hurry(chat.queue[0])),
+  onHurry: guard(async () => {
+    const item = live && chat.queue.find(({ hurry }) => !hurry);
+    if (item) await hurry(item);
+  }),
   onAllow: () => live?.node.querySelector(".allow")?.click(),
   onFinishDictation: () => dictation.finish(),
   onStop: guard(() => api.stop(chat.id)),
@@ -227,12 +230,25 @@ function drawContext() {
 
 // -- Sending ----------------------------------------------------------------
 
+let line = Promise.resolve();
+
+/** One at a time, so that messages sent quickly arrive in the order you sent them. */
+function inTurn(work) {
+  const result = line.then(work);
+  line = result.catch(() => {});
+  return result;
+}
+
 /** While a reply is being written, a message waits its turn, or goes `first`. */
-async function send(message, first = false) {
+function send(message, first = false) {
   hideNotice();
   dictation.cancel();
-  const turn = opening;
-  let here = chat; // You may go to another chat while this waits for the server.
+  const [here, turn] = [chat, opening]; // You may go to another chat while this waits.
+  return inTurn(() => deliver(message, first, here, turn));
+}
+
+async function deliver(message, first, here, turn) {
+  if (turn === opening) here ??= chat; // The message before this one made the chat.
   const last = chat?.messages.at(-1)?.id;
   let sent, reply, queue;
   try {
@@ -248,7 +264,10 @@ async function send(message, first = false) {
     const when = first ? "first" : "next";
     ({ message: sent, reply, queue } = await api.send(here.id, { ...message, when }));
   } catch (error) { // Nothing you wrote is lost.
-    if (chat === here) composer.edit(message.text, message.images, message.replace);
+    if (chat === here) {
+      const text = [composer.prompt.value, message.text].filter(Boolean).join("\n\n");
+      composer.edit(text, [...composer.images.map(({ id }) => id), ...message.images], message.replace);
+    }
     else composer.keep(here?.id ?? NEW, message.text);
     throw error;
   }
@@ -390,10 +409,10 @@ function explainSlowness(speed) {
   notify(`${model.name} is heavy for this Mac, so replies are slow. A smaller model will be quicker.`, "Choose one", guard(addModel));
 }
 
-/** The app has already started on the next message in the queue. */
-function carryOn({ message, reply, queue }) {
+/** The app has already started on the next message in the queue, or on several. */
+function carryOn({ earlier, message, reply, queue }) {
   chat.queue = queue;
-  addMessage(message);
+  [...earlier, message].forEach(addMessage);
   addMessage(reply);
   setLive(shown.get(reply.id));
   follow();
@@ -418,7 +437,11 @@ async function handBack() {
 /** Answer a queued message now. */
 async function hurry(item) {
   const here = chat;
-  const { reply } = await api.sendFirst(here.id, item.id);
+  item.hurry = true;
+  const { reply } = await inTurn(() => api.sendFirst(here.id, item.id)).catch((error) => {
+    item.hurry = false;
+    throw error;
+  });
   if (reply) catchUp(here); // The reply had just ended, so this one began by itself.
 }
 
@@ -429,9 +452,11 @@ function drawQueue() {
       dress(node, name);
       return node;
     };
+    const now = button("arrowUp", "Send now, instead of waiting", () => hurry(item));
+    if (!index) now.prepend("Send now", el("kbd", {}, "⌘↩"));
     return el("div", { class: "queued" },
       el("span", {}, `${index ? "Then" : "Next"}: ${textOf(item) || "Image"}`),
-      button("arrowUp", "Send now, instead of waiting", () => hurry(item)),
+      now,
       button("close", "Don’t send", async () => {
         const here = chat;
         await api.unqueue(here.id, item.id);

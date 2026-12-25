@@ -1,6 +1,7 @@
 import json
+from unittest.mock import patch
 
-from localchat.history import OMITTED, History, TooLong, to_model
+from localchat.history import CUT_SHORT, OMITTED, History, TooLong, to_model
 from localchat.model import Cancel
 
 from .support import TestCase, say
@@ -168,6 +169,20 @@ class ReplayTest(TestCase):
         }
         steps = to_model([{"role": "assistant", "parts": [tool]}], True)
         self.assertEqual(steps[0]["tool_calls"][0]["function"]["arguments"], "{}")
+
+    def test_messages_in_a_row_become_one_with_their_images(self):
+        def you(*parts):
+            return {"role": "user", "parts": list(parts)}
+
+        picture = {"type": "image", "id": "x.png"}
+        cut = {"role": "assistant", "parts": [], "meta": {"cut": True}}
+        messages = [you(picture), cut, you({"type": "text", "text": "And this"})]
+        with patch("localchat.history._data_url", return_value="data:"):
+            (message,) = to_model(messages, vision=True)
+        self.assertEqual(
+            [piece.get("text", "image") for piece in message["content"]],
+            ["image", "Describe this image.", "And this", CUT_SHORT],
+        )
 
     def test_a_model_without_vision_is_told_about_images(self):
         parts = [{"type": "image", "id": "x"}, {"type": "text", "text": "What is it?"}]
