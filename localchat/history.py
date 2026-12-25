@@ -164,7 +164,11 @@ class History:
         """Ask something that will not be part of the chat, reusing what is cached.
         Empty when it does not fit, for example after switching to a smaller model."""
         request = self._request(messages)
-        request["messages"].append({"role": "user", "content": text})
+        last = request["messages"][-1]
+        if last["role"] == "user":  # Its reply was stopped before the first word.
+            last["content"] = _joined([last["content"], text])
+        else:
+            request["messages"].append({"role": "user", "content": text})
         if self.model.count_tokens(request) + room > self.model.context:
             return ""
         settings = self.without_thinking | PRECISE | {"max_tokens": room}
@@ -326,12 +330,13 @@ def to_model(messages: list, vision: bool, reminder: str = "") -> list[dict]:
             asked.append(_user_content(message, vision))
             continue
         meta = message.get("meta", {})
+        was_cut = meta.get("cut", False)
+        silent = all(part["type"] == "thinking" for part in message["parts"])
+        if silent and meta.get("status") != "running":
+            cut = was_cut  # It ended before it said anything, so there is no turn.
+            continue
         if meta.get("continues"):
             asked.append(CARRY_ON)
-        was_cut = meta.get("cut", False)
-        if was_cut and all(part["type"] == "thinking" for part in message["parts"]):
-            cut = True  # It had not said anything yet.
-            continue
         ask()
         cut = was_cut
         steps = _assistant_steps(message["parts"])

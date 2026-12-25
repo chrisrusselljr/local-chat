@@ -137,6 +137,14 @@ class CompactionTest(TestCase):
         noted = ["Automatic note" in message["content"] for message in messages]
         self.assertEqual(noted, [False, False, False, True, False, False])
 
+    def test_a_side_question_does_not_follow_another_question(self):
+        history = self.history(16000)
+        self.add("user", "Hello")
+        history.aside(self.store.messages(self.chat), "Summary?", 100, Cancel())
+        asked = self.model.asides[-1]["messages"]
+        self.assertEqual([m["role"] for m in asked], ["system", "user"])
+        self.assertIn("Hello", asked[-1]["content"])
+
     def test_one_message_that_cannot_fit_is_explained(self):
         history = self.history(4000)
         self.add("user", words(20000))
@@ -183,6 +191,24 @@ class ReplayTest(TestCase):
             [piece.get("text", "image") for piece in message["content"]],
             ["image", "Describe this image.", "And this", CUT_SHORT],
         )
+
+    def test_a_reply_stopped_before_its_first_word_leaves_nothing_behind(self):
+        def message(role, *texts, **meta):
+            parts = [{"type": "text", "text": text} for text in texts]
+            return {"role": role, "parts": parts, "meta": meta}
+
+        chat = [
+            message("user", "Write it"),
+            message("assistant", "The start", status="done", carried_on=True),
+            message("assistant", status="stopped", continues=1),
+        ]
+        sent = to_model([*chat, message("user", "Never mind")], vision=True)
+        self.assertEqual(
+            [m["content"] for m in sent], ["Write it", "The start", "Never mind"]
+        )
+        stopped = message("assistant", status="stopped")
+        (only,) = to_model([chat[0], stopped, message("user", "B")], vision=True)
+        self.assertEqual(only["content"], "Write it\n\nB")
 
     def test_a_model_without_vision_is_told_about_images(self):
         parts = [{"type": "image", "id": "x"}, {"type": "text", "text": "What is it?"}]
