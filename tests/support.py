@@ -168,6 +168,13 @@ class TestCase(unittest.TestCase):
         self.addCleanup(engine.stop_all)
         return engine, store.create_chat(options)["id"]
 
+    def settle(self, engine) -> None:
+        for _ in range(500):
+            if not engine.active():
+                return
+            time.sleep(0.01)
+        self.fail("Still replying.")
+
     def ask(self, engine: Engine, chat_id: str, text: str = "Hi", decide=None) -> dict:
         """Send a message, answer any permission question, return the reply."""
         engine.store.add_message(chat_id, "user", [{"type": "text", "text": text}])

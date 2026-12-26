@@ -50,7 +50,8 @@ prompt to stay identical. That shapes the whole of `history.py`:
 - Room is made rarely and in big steps, and what was removed is saved.
 - Old tool output goes first, if that is enough. Otherwise the oldest messages become a
   summary.
-- The summary is requested at the end of the conversation that is already cached.
+- The summary is requested at the end of the conversation that is already cached. Your last
+  message in it is kept word for word, as a long job can be summarised many times.
 - It happens between messages, once a chat fills about two-thirds of the context, and the
   shorter chat is loaded in advance. A new message always interrupts it.
 - An opened chat is read ahead, so the first message after a restart does not wait for it. For
@@ -77,10 +78,11 @@ Finished blocks are not touched again. Scrolling up lets go of the end at once.
 strictly, that ends the block early. `fence.js` lets blocks of prose hold blocks of code.
 
 **Small models need guard rails, not more prompting.** Repeating an identical look-up is
-refused, thinking has a token limit, and a reply pauses when 12 tool calls in a row fail or
-are the same one or two.
+refused, and thinking has a token limit. When 12 tool calls in a row fail or bring nothing
+new, or an answer repeats itself, the model is told to try another way. If that happens
+twice in a row, the reply pauses and asks for you.
 
-**A long job is not cut off.** A reply goes on for as many steps as it needs. When the
+**A long job is not cut off.** A reply has no limit on steps or length. When the
 context is full, or one answer reaches its length limit, a new message carries on from
 there with the same plan, and what came before can be summarised. This happens before the
 queue gets its turn.
