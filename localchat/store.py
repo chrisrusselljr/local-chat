@@ -182,6 +182,14 @@ class Store:
             for r in rows
         ]
 
+    def last_question(self, chat_id: str, through: int) -> str:
+        rows = self._all(
+            "SELECT text FROM messages WHERE chat_id = ? AND id <= ? AND role = 'user'"
+            " ORDER BY id DESC LIMIT 1",
+            (chat_id, through),
+        )
+        return rows[0]["text"] if rows else ""
+
     def add_message(self, chat_id: str, role: str, parts: list, meta=None) -> dict:
         now = time.time()
         with self._lock, self._db:

@@ -22,6 +22,7 @@ import json
 import queue
 import threading
 import time
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,11 +41,9 @@ PREPARING = {
     "run_command": "Preparing a command",
     "make_plan": "Planning",
 }
-MAX_STEPS = 1000
-# How often a reply may carry on by itself, by what it ran out of. An answer that is
-# still not over after so much text is probably repeating itself.
-CARRY_ON = {"length": 3, "full": 20}
 STUCK = 12  # So many calls in a row that fail, or are the same one or two.
+# Text that repeats itself packs this small. Code and prose stay above 0.1.
+REPEATS = 0.06
 LIVE_OUTPUT_CHARS = 20_000
 SAMPLING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0}
 # Reasoning level, and a limit in tokens because small models can think in circles.
@@ -171,8 +170,7 @@ class Engine:
         waiting = self.store.chat(reply.chat_id)["queue"]
         meta = reply.message["meta"]
         done = meta.get("status") == "done"
-        times = meta.get("continues", 0)
-        if done and times < CARRY_ON.get(meta["finish"], 0) and not self._closing:
+        if done and self._is_unfinished(reply) and not self._closing:
             if reply.gives_way:
                 meta["cut"] = True
             elif reply.cancel:
@@ -181,13 +179,21 @@ class Engine:
                 meta["carried_on"] = True
             self.store.save_message(reply.message)
             if not reply.gives_way:
-                following = self.start(reply.chat_id, times + 1).message
+                times = meta.get("continues", 0) + 1
+                following = self.start(reply.chat_id, times).message
                 return {"earlier": [], "reply": following, "queue": waiting}
         if not waiting or self._closing or not (done or reply.gives_way):
             return None
         now = _hurried(waiting) or 1
         self.store.update_chat(reply.chat_id, queue=waiting[now:])
         return self._answer(reply.chat_id, *waiting[:now]) | {"queue": waiting[now:]}
+
+    def _is_unfinished(self, reply: Reply) -> bool:
+        """Whether to carry on. Stuck twice in a row, it needs you."""
+        meta = reply.message["meta"]
+        if meta["finish"] != "stuck" or not meta.get("continues"):
+            return meta["finish"] != "stop"
+        return self.store.messages(reply.chat_id)[-2]["meta"].get("finish") != "stuck"
 
     def _tidy(self, reply: Reply) -> None:
         """Shorten a long chat while nobody is waiting."""
@@ -513,7 +519,7 @@ class Reply:
     def _converse(self) -> str:
         folder, tools, self.history, thinking = self.engine.prepare(self.chat_id)
         messages = self.store.messages(self.chat_id)[:-1] + [self.message]
-        for _ in range(MAX_STEPS):
+        while True:
             with self._model_turn():
                 self.engine.reading(self.chat_id)
                 self._say("Thinking" if thinking else "Reading")
@@ -533,16 +539,18 @@ class Reply:
             for call in calls:
                 self._use_tool(tools, folder, call, messages)
                 self.store.save_message(self.message)
+            if finish == "length" and not calls and _repeats(self.parts):
+                return "stuck"
             if not calls:
                 return finish
             if self._is_stuck():
-                break
-        return "stuck"
+                return "stuck"
 
     def _is_stuck(self) -> bool:
+        """Asking the same again is fine while the result changes, as with a log."""
         calls = [part for part in self.parts if part["type"] == "tool"][-STUCK:]
         failed = all(call["status"] in ("error", "denied") for call in calls)
-        kinds = {(call["name"], call["args"]) for call in calls}
+        kinds = {(call["name"], call["args"], call["result"]) for call in calls}
         return len(calls) == STUCK and (failed or len(kinds) <= 2)
 
     def _generate(self, request: dict) -> tuple[str, list[dict]]:
@@ -758,6 +766,12 @@ def _unfinished_plan(messages: list) -> list[dict]:
     replies = [message for message in messages if message["role"] == "assistant"]
     plan = replies[-1]["meta"].get("plan", []) if replies else []
     return [] if all(step["done"] for step in plan) else [dict(step) for step in plan]
+
+
+def _repeats(parts: list) -> bool:
+    """Whether an answer without an end says the same over and over, or nothing."""
+    text = parts[-1]["text"][-32000:] if parts and parts[-1]["type"] == "text" else ""
+    return len(zlib.compress(text.encode())) < REPEATS * len(text) or not text
 
 
 def _known_text(messages: list) -> str:

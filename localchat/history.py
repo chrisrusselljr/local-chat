@@ -78,6 +78,11 @@ from exactly where it stopped, until everything the user asked for is done. Do n
 again, and do not repeat or summarise what you already wrote. If it stopped inside a code \
 block, open the block again. Never mention this note.]"""
 
+TRY_ELSE = """[Automatic note, not from the user: you repeated yourself without getting \
+further. Do not do the same again. Go on with the job in a different way, until everything \
+the user asked for is done. If you cannot, say what is in the way. Never mention this \
+note.]"""
+
 WEB_GUIDE = """
 You can search the web and GitHub. Use them when facts may have changed, when you are \
 unsure, or when the user wants to know what already exists. When they are building \
@@ -216,6 +221,9 @@ class History:
             text += WEB_GUIDE
         if chat["summary"]:
             text += f"\n\nSummary of the conversation so far:\n{chat['summary']}"
+            # A long job is summarised many times. What you asked must not wear off.
+            asked = self.store.last_question(self.chat_id, chat["summary_through"])
+            text += f"\n\nThe user's last message in it, word for word:\n{asked[:2000]}"
         return {"role": "system", "content": text}
 
     def _drop_old_output(self, messages, used, even_if_not_enough=False) -> bool:
@@ -316,7 +324,7 @@ def _last_turn(messages: list) -> int:
 def to_model(messages: list, vision: bool, reminder: str = "") -> list[dict]:
     """Our messages → the chat-completions format. `reminder` follows a first look.
     Messages without a reply in between become one, as some models insist on turns."""
-    converted, asked, cut = [], [], False
+    converted, asked, cut, note = [], [], False, CARRY_ON
 
     def ask():
         nonlocal asked, cut
@@ -331,12 +339,13 @@ def to_model(messages: list, vision: bool, reminder: str = "") -> list[dict]:
             continue
         meta = message.get("meta", {})
         was_cut = meta.get("cut", False)
+        go_on, note = note, TRY_ELSE if meta.get("finish") == "stuck" else CARRY_ON
         silent = all(part["type"] == "thinking" for part in message["parts"])
         if silent and meta.get("status") != "running":
             cut = was_cut  # It ended before it said anything, so there is no turn.
             continue
         if meta.get("continues"):
-            asked.append(CARRY_ON)
+            asked.append(go_on)
         ask()
         cut = was_cut
         steps = _assistant_steps(message["parts"])

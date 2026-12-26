@@ -174,8 +174,7 @@ export class AssistantMessage {
     } else if (status === "stopped") {
       this.footer.append(el("div", { class: "outcome" }, "Stopped"));
     } else if (finish && finish !== "stop" && !carried_on) {
-      const reason = finish === "stuck" ? "Paused, as it kept trying the same thing" : "Paused at the length limit";
-      this.footer.append(el("div", { class: "outcome" }, reason, more()));
+      this.footer.append(el("div", { class: "outcome" }, "Paused, as it kept repeating itself", more()));
     }
     this.footer.append(this.actions());
   }

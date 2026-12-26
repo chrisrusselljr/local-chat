@@ -3,7 +3,7 @@ import time
 from unittest.mock import patch
 
 from localchat.engine import Busy
-from localchat.history import CARRY_ON, CUT_SHORT
+from localchat.history import CARRY_ON, CUT_SHORT, TRY_ELSE
 from localchat.model import SHORT_THOUGHT, Cancel
 from localchat.store import plain_text
 from localchat.tools import TryLater, web
@@ -62,13 +62,6 @@ class ReplyTest(TestCase):
 
     def said(self, engine, chat) -> list[str]:
         return [plain_text(m["parts"]) for m in engine.store.messages(chat)]
-
-    def settle(self, engine) -> None:
-        for _ in range(500):
-            if not engine.active():
-                return
-            time.sleep(0.01)
-        self.fail("Still replying.")
 
     def test_the_queue_is_answered_in_order_with_nobody_watching(self):
         engine, chat = self.engine(say("1"), say("2"), say("3"))
@@ -135,11 +128,30 @@ class ReplyTest(TestCase):
         )
         self.assertEqual(self.asked(engine), ["A", CARRY_ON, CARRY_ON, "B"])
 
-    def test_an_answer_without_an_end_is_paused(self):
-        engine, chat = self.engine(*[cut("again")] * 9)
+    def test_a_long_answer_has_no_limit_on_parts(self):
+        parts = [cut(f"Part {n}") for n in range(40)]
+        engine, chat = self.engine(*parts, say("The end"))
         self.queue_up(engine, chat, ("A", ""))
         self.settle(engine)
-        self.assertEqual(self.said(engine, chat), ["A"] + ["again"] * 4)
+        self.assertEqual(len(self.said(engine, chat)), 42)
+        self.assertEqual(self.said(engine, chat)[-1], "The end")
+
+    def test_an_answer_that_repeats_itself_gets_one_more_chance(self):
+        for text in ("and again " * 2000, ""):
+            engine, chat = self.engine(*[cut(text)] * 9)
+            self.queue_up(engine, chat, ("A", ""), ("B", "next"))
+            self.settle(engine)
+            finishes = [
+                message["meta"].get("finish")
+                for message in engine.store.messages(chat)
+                if message["role"] == "assistant"
+            ]
+            self.assertEqual(finishes[:2], ["stuck", "stuck"])
+        engine, chat = self.engine(cut("and again " * 2000), say("Better"))
+        self.queue_up(engine, chat, ("A", ""))
+        self.settle(engine)
+        self.assertEqual(self.said(engine, chat)[-1], "Better")
+        self.assertEqual(self.asked(engine), ["A", TRY_ELSE])
 
     def test_stop_also_stops_a_reply_that_would_carry_on(self):
         engine, chat = self.engine(cut("One"), unfinished("two"))
@@ -560,6 +572,14 @@ class ToolUseTest(TestCase):
             reply = self.ask(engine, chat)
             self.assertEqual(reply["meta"]["finish"], "stuck")
             self.assertEqual(len(tools_in(reply)), 12)
+            self.settle(engine)
+            self.assertEqual(len(engine.store.messages(chat)), 3)
+
+    def test_waiting_for_something_to_change_is_not_going_in_circles(self):
+        look = call(("run_command", {"command": "echo . >> log; wc -l log"}))
+        engine, chat = self.start(*[look] * 30, say("Done"), auto=True)
+        reply = self.ask(engine, chat)
+        self.assertEqual(plain_text(reply["parts"]), "Done")
 
     def test_a_job_that_fills_the_context_goes_on_with_its_plan(self):
         plan = ("make_plan", {"steps": ["Look", "Fix"]})
@@ -583,6 +603,7 @@ class ToolUseTest(TestCase):
         self.assertIn("Fix all of it", engine.model.summaries[0])
         asked = engine.model.requests[-1]["messages"]
         self.assertIn("Summary", asked[0]["content"])
+        self.assertIn("word for word:\nFix all of it", asked[0]["content"])
         self.assertEqual(asked[1], {"role": "user", "content": CARRY_ON})
 
     def test_a_plan_is_shown_and_ticked_off(self):
