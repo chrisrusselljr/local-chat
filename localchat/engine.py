@@ -23,6 +23,7 @@ import queue
 import threading
 import time
 import zlib
+from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,15 +74,16 @@ HELLO = {"id": 1, "role": "user", "parts": [{"type": "text", "text": "Hi"}]}
 
 
 class Engine:
-    """Owns the replies in progress. The model has one slot, so they take turns."""
+    """Owns the replies in progress. The model can write a few at once; the
+    others wait for a turn."""
 
     def __init__(self, store: Store, model: Model) -> None:
         self.store, self.model = store, model
-        self.turn = threading.Lock()
+        self.turn = threading.Semaphore(model.chats)
         self._chores: set[Cancel] = set()  # Background work, running or waiting.
         self._chore_lock = threading.Lock()  # One at a time.
         self._ahead = ("", Cancel())  # The opened chat that is being read.
-        self._loaded = ""  # The chat the model has read most recently.
+        self._loaded = deque(maxlen=model.chats)  # The chats it read most recently.
         self._replies: dict[str, Reply] = {}
         self._lock = threading.RLock()
         self._closing = False
@@ -227,7 +229,7 @@ class Engine:
                     raise Cancelled  # A chat was answered before this could start.
                 load([HELLO], cancel)
 
-        elif asleep or chat_id != self._loaded:
+        elif asleep or chat_id not in self._loaded:
             work = self.store.messages(chat_id) and self.prepare(chat_id).history.load
         else:
             work = None
@@ -242,7 +244,13 @@ class Engine:
 
     def reading(self, chat_id: str = "") -> None:
         """The model has this chat in mind, or none after it was restarted."""
-        self._loaded = chat_id
+        with self._lock:
+            if chat_id in self._loaded:
+                self._loaded.remove(chat_id)
+            if chat_id:
+                self._loaded.append(chat_id)
+            else:
+                self._loaded.clear()
 
     @contextlib.contextmanager
     def _chore(self, cancel: Cancel) -> Iterator[None]:
@@ -267,7 +275,7 @@ class Engine:
                     return
                 try:
                     work(self.store.messages(chat_id), cancel)
-                    self._loaded = chat_id
+                    self.reading(chat_id)
                 finally:
                     self.turn.release()
             except (Cancelled, ModelError, NotFound):
@@ -300,11 +308,11 @@ class Engine:
 
         def guess(messages: list, cancel: Cancel) -> None:
             finished = messages and messages[-1]["meta"].get("finish") == "stop"
-            if finished and self._loaded == chat_id:
+            if finished and chat_id in self._loaded:
                 history = self.prepare(chat_id).history
                 guesses.append(suggest.suggest(history, messages, cancel))
 
-        if self._loaded == chat_id and not self.model.asleep():
+        if chat_id in self._loaded and not self.model.asleep():
             self._in_the_background(chat_id, guess, Cancel())
         return guesses[0] if guesses else ""
 

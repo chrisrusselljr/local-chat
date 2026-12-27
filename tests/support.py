@@ -76,6 +76,7 @@ class FakeModel:
 
     name = "Qwen Test"
     context = 65536
+    chats = 1
     vision = True
 
     def __init__(self, *steps: list[dict]) -> None:

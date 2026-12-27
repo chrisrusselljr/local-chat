@@ -8,7 +8,7 @@ from localchat.model import SHORT_THOUGHT, Cancel
 from localchat.store import plain_text
 from localchat.tools import TryLater, web
 
-from .support import TestCase, call, cut, say, think, tools_in, unfinished
+from .support import FakeModel, TestCase, call, cut, say, think, tools_in, unfinished
 
 
 class ReplyTest(TestCase):
@@ -285,6 +285,30 @@ class ReplyTest(TestCase):
         engine, _ = self.engine()
         engine.model.complete = lambda request, cancel: "Yes. " * 40
         self.assertEqual(engine.reword("", "um yes"), "um yes")
+
+    def test_as_many_chats_write_at_once_as_the_model_can(self):
+        with patch.object(FakeModel, "chats", 2):
+            engine, first = self.engine()
+        engine.model.hold = threading.Event()
+        chats = [first] + [engine.store.create_chat({})["id"] for _ in range(2)]
+        for chat in chats:
+            self.queue_up(engine, chat, ("Hi", ""))
+        time.sleep(0.5)
+        self.assertEqual(len(engine.model.requests), 2)
+        engine.model.hold.set()
+        self.settle(engine)
+        self.assertEqual(len(engine.model.requests), 3)
+        for chat in chats:
+            self.assertEqual(self.said(engine, chat), ["Hi", "Done."])
+
+    def test_both_chats_in_mind_get_a_suggestion(self):
+        with patch.object(FakeModel, "chats", 2):
+            engine, first = self.engine()
+        engine.model.guess = "Fix it"
+        chats = [first] + [engine.store.create_chat({})["id"] for _ in range(2)]
+        for chat in chats:
+            self.ask(engine, chat, "Why does it fail?")
+        self.assertEqual([engine.suggest(c) for c in chats], ["", "Fix it", "Fix it"])
 
     def test_a_next_message_is_suggested_from_the_chat_in_mind(self):
         engine, chat = self.engine(say("It subtracts."))
