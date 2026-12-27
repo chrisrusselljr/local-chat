@@ -41,13 +41,13 @@ class Settings(NamedTuple):
     step: int  # Tokens read at once. Small ones make reading a little slower.
     cache_mib: int  # Chats kept ready to continue. A long one takes 1 to 1.7 GB.
     room: float  # Graphics memory for all this, in bytes, with Inkling 2 Mini.
-    chats: int  # How many can write at once. Each one takes the memory for a context.
+    chats: int  # How many can write at once. Each takes 1.7 GB with Qwen4 35B.
 
 
 def settings(memory_gb: float) -> Settings:
     """Measured on an M1 Max / 64 GB: 64K tokens costs no swap."""
     if memory_gb >= 48:
-        return Settings(65536, 512, 3072, 12e9, 2)
+        return Settings(65536, 512, 3072, 14e9, 2)
     if memory_gb >= 24:
         return Settings(32768, 128, 1024, 2.8e9, 1)
     return Settings(16384, 128, 256, 1.8e9, 1)

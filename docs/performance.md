@@ -36,6 +36,12 @@ app keeps what it has read, so this happens once per chat.
 Qwen uses less than its file size, because 14 GB of the file is only looked up now and then
 and macOS can leave it on the disk.
 
+**Two chats at once.** With 48 GB of memory or more, two chats can write at the same time.
+With Qwen4 35B, each writes about 33 tokens a second instead of 48 alone, so two short
+stories were done after 9.3 seconds instead of 13. It takes 1.7 GB more memory. While one
+chat reads something long, the other pauses for up to 1.1 seconds at a time. These numbers
+come from one run each, with the model program alone.
+
 ## Estimated for other Macs
 
 Writing speed depends mostly on how fast a chip reads memory. These are the numbers above,

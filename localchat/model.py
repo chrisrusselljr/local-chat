@@ -192,7 +192,8 @@ class Model:
             *("--api-key-file", str(config.API_KEY), "--cors-origins", "localhost"),
             *("--ctx-size", str(config.CONTEXT_TOKENS * self.chats)),
             *("--parallel", str(self.chats)),
-            *("--ubatch-size", str(config.SETTINGS.step)),
+            # While one chat reads, another one can write a word after each batch.
+            *("--batch-size", "512", "--ubatch-size", str(config.SETTINGS.step)),
             *("--n-gpu-layers", "99", "--jinja"),
             *("--sleep-idle-seconds", str(config.IDLE_SLEEP_SECONDS)),
             *("--cache-ram", str(config.SETTINGS.cache_mib)),
