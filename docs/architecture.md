@@ -39,9 +39,10 @@ there is no translation between them to get wrong.
 gets a snapshot and then live events, so switching chats, reloading or losing the
 connection never interrupts it.
 
-**The model is held one step at a time.** There is one model, so chats take turns. The
-turn is given back while tools run or wait for your approval. A chat waiting for you
-never blocks another one.
+**The model is held one step at a time.** With 48 GB of memory or more, two chats can write
+at once, each in its own part of the model's memory. Others, and all chats on a smaller Mac,
+take turns. The turn is given back while tools run or wait for your approval. A chat waiting
+for you never blocks another one.
 
 **Reading is what is slow.** An M1 Max reads about 400 tokens a second, so 50,000 tokens
 take two minutes unless they are still in llama.cpp's cache, which needs the start of the

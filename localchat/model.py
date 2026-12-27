@@ -87,6 +87,7 @@ class Model:
 
     def __init__(self) -> None:
         self.context = config.CONTEXT_TOKENS
+        self.chats = config.SETTINGS.chats
         self.name = "Local model"
         self.vision = False
         self.small = False
@@ -189,8 +190,10 @@ class Model:
             *("--alias", config.MODEL_ALIAS),
             *("--host", "127.0.0.1", "--port", str(config.MODEL_PORT)),
             *("--api-key-file", str(config.API_KEY), "--cors-origins", "localhost"),
-            *("--ctx-size", str(config.CONTEXT_TOKENS), "--parallel", "1"),
-            *("--ubatch-size", str(config.SETTINGS.step)),
+            *("--ctx-size", str(config.CONTEXT_TOKENS * self.chats)),
+            *("--parallel", str(self.chats)),
+            # While one chat reads, another one can write a word after each batch.
+            *("--batch-size", "512", "--ubatch-size", str(config.SETTINGS.step)),
             *("--n-gpu-layers", "99", "--jinja"),
             *("--sleep-idle-seconds", str(config.IDLE_SLEEP_SECONDS)),
             *("--cache-ram", str(config.SETTINGS.cache_mib)),
