@@ -458,7 +458,7 @@ def handle(method: str, params: dict) -> dict:
         return {
             "protocolVersion": params.get("protocolVersion", PROTOCOL),
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "local-chat", "version": "1.1"},
+            "serverInfo": {"name": "local-chat", "version": "1.2"},
         }
     if method == "ping":
         return {}
