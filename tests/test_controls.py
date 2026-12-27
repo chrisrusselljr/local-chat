@@ -566,7 +566,7 @@ class InTheAppTest(PageTestCase):
         self.check(
             """
             const version = await until(() => $("#version:not([hidden])"));
-            equal(version.textContent, "1.1");
+            equal(version.textContent, "1.2");
             version.click();
             equal(sent.at(-1).action, "checkForUpdates");
         """
